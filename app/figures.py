@@ -180,3 +180,108 @@ def cost(mx):
 FIGURES = {f.__name__: f for f in (growth, relative, drawdown, monthly_active, te, te_ex_ante_source,
                                    te_realised_source, sector_weights, active_sector, active_duration, active_krd,
                                    holdings, concentration, turnover, cost)}
+
+
+# ---------- constraints (src.analytics.constraints frame) ----------
+
+HEAT = [[0, "#efefef"], [0.8, "#9dc8f7"], [0.999, "#1b64be"], [1, "#ec4647"]]     # binding cells red
+
+
+def constraint_heat(t: pd.DataFrame) -> go.Figure:
+    """Closeness to bound per constraint and month. Red = binding."""
+    order = list(dict.fromkeys(t.constraint))
+    z = t.pivot(index="constraint", columns="date", values="util").reindex(order)
+    cd = np.dstack([t.pivot(index="constraint", columns="date", values=c).reindex(order).to_numpy()
+                    for c in ("value", "lower", "upper")])
+    f = go.Figure(go.Heatmap(x=z.columns, y=z.index, z=z.to_numpy(), customdata=cd, zmin=0, zmax=1,
+                             colorscale=HEAT, xgap=1, ygap=1,
+                             colorbar=dict(title=dict(text="to bound", side="right"), thickness=12, outlinewidth=0),
+                             hovertemplate="%{x|%Y-%m}, %{y}<br>%{customdata[0]:.4g} in "
+                                           "[%{customdata[1]:.4g}, %{customdata[2]:.4g}]<extra></extra>"))
+    f.update_layout(height=60 + 22 * len(order), margin=dict(l=8, r=8, t=8, b=8), xaxis=dict(showgrid=False))
+    f.update_yaxes(autorange="reversed")
+    return f
+
+
+# ---------- compare: one trace per run, runs = [(label, color, Metrics, constraints frame)] ----------
+
+def _cfig(ytitle: str) -> go.Figure:
+    f = _fig("growth")
+    f.update_layout(yaxis_title=ytitle, height=320)
+    return f
+
+
+def cmp_relative(runs):
+    f = _cfig("bp vs benchmark")
+    goals = {mx.run.meta["inputs"]["g_annual"] for _, _, mx, _ in runs}
+    for lab, col, mx, _ in runs:
+        _line(f, mx.daily.index, 1e4 * mx.daily.rel, lab, col, ".1f")
+        if len(goals) > 1:
+            _line(f, mx.daily.index, 1e4 * mx.daily.goal, f"goal, {lab}", col, ".1f", dash="dot")
+    if len(goals) == 1:
+        d = runs[0][2].daily
+        _line(f, d.index, 1e4 * d.goal, "Goal path", REF, ".1f", dash="dash")
+    return f
+
+
+def cmp_drawdown(runs):
+    f = _cfig("bp")
+    for lab, col, mx, _ in runs:
+        _line(f, mx.daily.index, 1e4 * mx.daily.drawdown, lab, col, ".1f")
+    return f
+
+
+def cmp_te(runs):
+    f = _cfig("bp / year")
+    for lab, col, mx, _ in runs:
+        _line(f, mx.te_roll_m.index, 1e4 * mx.te_roll_m, f"{lab}, realised", col, ".1f")
+        _line(f, mx.monthly.index, 1e4 * mx.monthly.te_fcst_ann, f"{lab}, ex-ante", col, ".1f", dash="dot", shape="hv")
+    f.update_yaxes(rangemode="tozero")
+    return f
+
+
+def cmp_duration(runs):
+    f = _cfig("years")
+    for lab, col, mx, _ in runs:
+        _line(f, mx.monthly.index, mx.monthly.act_D, lab, col, "+.3f", markers=True)
+    f.add_hline(0, line=dict(color=REF, width=1))
+    return f
+
+
+def cmp_holdings(runs):
+    f = _cfig("bonds")
+    for lab, col, mx, _ in runs:
+        _line(f, mx.monthly.index, mx.monthly.n_hold, f"{lab}, names", col, ".0f")
+        _line(f, mx.conc.index, mx.conc.eff_n, f"{lab}, effective", col, ".0f", dash="dot")
+    f.update_yaxes(rangemode="tozero")
+    return f
+
+
+def cmp_cost(runs):
+    f = _cfig("bp, cumulative")
+    for lab, col, mx, _ in runs:
+        _line(f, mx.monthly.index, 1e4 * (1 - (1 - mx.monthly.cost).cumprod()), lab, col, ".1f", shape="hv")
+    return f
+
+
+def cmp_binding(runs):
+    """Share of months each constraint binds, constraint x run."""
+    share = pd.DataFrame({lab: t.groupby("constraint", sort=False).binding.mean() for lab, _, _, t in runs})
+    f = go.Figure(go.Heatmap(x=share.columns, y=share.index, z=100 * share.to_numpy(), zmin=0, zmax=100,
+                             text=(100 * share).round(0).to_numpy(), texttemplate="%{text:.0f}%",
+                             colorscale=[[0, "#efefef"], [1, "#1b64be"]], xgap=2, ygap=2, showscale=False,
+                             hovertemplate="%{y}, %{x}: binding %{z:.0f}% of months<extra></extra>"))
+    f.update_layout(height=60 + 24 * len(share), margin=dict(l=8, r=8, t=8, b=8))
+    f.update_yaxes(autorange="reversed")
+    f.update_xaxes(side="top")
+    return f
+
+
+COMPARE = {
+    "Active return vs goal": (cmp_relative, "Cumulative, daily. Dotted lines are each run's goal when goals differ."),
+    "Active drawdown": (cmp_drawdown, "Fall behind the benchmark from its peak."),
+    "Tracking error": (cmp_te, "Solid realised (rolling 12 months), dotted ex-ante."),
+    "Active duration": (cmp_duration, "Portfolio minus benchmark."),
+    "Holdings": (cmp_holdings, "Solid names held, dotted effective N."),
+    "Trading cost": (cmp_cost, "Cumulative, trades plus forced sales."),
+}

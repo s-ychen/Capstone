@@ -16,10 +16,11 @@ sys.path.insert(0, str(ROOT))
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-from app.figures import FIGURES  # noqa: E402
+from app.figures import COMPARE, FIGURES, cmp_binding, constraint_heat  # noqa: E402
 from src.analytics import daily as D  # noqa: E402
+from src.analytics.constraints import constraints  # noqa: E402
 from src.analytics.metrics import build, headline  # noqa: E402
-from src.analytics.plots import PLOTS  # noqa: E402
+from src.analytics.plots import PLOTS, SERIES  # noqa: E402
 from src.backtest import Context, RunConfig, load_run, run  # noqa: E402
 from src.backtest.cache import _fingerprint  # noqa: E402
 from src.backtest.results import RESULTS  # noqa: E402
@@ -83,6 +84,14 @@ def analytics(path: str, mtime: float):
         raise FileNotFoundError(str(e)) from None
     mx = build(r, daily)
     return r, mx, headline(mx), D.check(daily, r.monthly)
+
+
+@st.cache_resource(show_spinner="Checking constraints against their bounds", max_entries=12)
+def constraint_frame(path: str, mtime: float) -> pd.DataFrame:
+    try:
+        return constraints(load_run(path), Path(path) / "analytics")
+    except SystemExit as e:
+        raise FileNotFoundError(str(e)) from None
 
 
 def _norm(cfg_dict: dict) -> str:
@@ -373,7 +382,7 @@ def show(path: Path, adv: bool):
                f"{', '.join(i['asset_types'])} · goal {1e4 * i['g_annual']:g} bp/yr · {i['risk_tol']} risk · "
                f"k_max {i['k_max']} · {i['mode']} · {path.name}")
     tiles(h, 1e4 * i["g_annual"], adv)
-    tabs = st.tabs(list(GROUPS) + (["Data"] if adv else []))
+    tabs = st.tabs(list(GROUPS) + ["Constraints"] + (["Data"] if adv else []))
     for tab, names in zip(tabs, GROUPS.values()):
         with tab:
             cols = st.columns(2)
@@ -385,6 +394,8 @@ def show(path: Path, adv: bool):
                                     key=f"fig_{name}")
                     if adv and p.formula:
                         st.latex(p.formula)
+    with tabs[len(GROUPS)]:
+        show_constraints(path)
     if adv:
         with tabs[-1]:
             st.caption(f"Daily paths reproduce the monthly returns to within {gap:.3f} bp.")
@@ -394,14 +405,134 @@ def show(path: Path, adv: bool):
             c2.json(r.meta["settings"], expanded=False)
 
 
+def show_constraints(path: Path):
+    try:
+        t = constraint_frame(str(path), (path / "run.json").stat().st_mtime)
+    except FileNotFoundError as e:
+        st.error(str(e))
+        return
+    st.markdown("**Closeness to bound**", help="1 = at the bound. Red cells bind. Bands include the month's "
+                                                "tolerance widening. Hover for value and bounds.")
+    st.plotly_chart(constraint_heat(t), width="stretch", config={"displaylogo": False}, key="fig_constraints")
+    dates = sorted(pd.to_datetime(t.date.unique()))
+    d = st.select_slider("Rebalance", dates, value=dates[-1], format_func=lambda v: f"{pd.Timestamp(v):%Y-%m}",
+                         key="con_date")
+    share = t.groupby("constraint", sort=False).binding.mean().rename("binding, share of months")
+    tab = t[t.date == d].set_index("constraint")[["value", "lower", "upper", "binding"]].join(share)
+    st.dataframe(tab, width="stretch", column_config={
+        "value": st.column_config.NumberColumn(format="%.4g"),
+        "lower": st.column_config.NumberColumn(format="%.4g"),
+        "upper": st.column_config.NumberColumn(format="%.4g"),
+        "binding, share of months": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1),
+    })
+
+
+# ---------- compare ----------
+
+def _flat(i: dict) -> dict:
+    """Inputs as one level, numbers as float so 5 and 5.0 match. tag is left out (it is in the run label)."""
+    out = {k: v for k, v in i.items() if not isinstance(v, dict) and k != "tag"}
+    for sec in ("overrides", "estimation", "catch_up"):
+        out |= {f"{sec}.{k}": v for k, v in i.get(sec, {}).items()}
+    num = lambda v: float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+    return {k: num(v) for k, v in out.items()}
+
+
+def diff_labels(metas: list[dict]) -> list[str]:
+    """Each run named by the inputs that differ across the selection, else by when it ran."""
+    flat = [_flat(m["inputs"]) for m in metas]
+    keys = sorted({k for f in flat for k in f})
+    diff = [k for k in keys if len({json.dumps(f.get(k), sort_keys=True, default=str) for f in flat}) > 1]
+    short = lambda k: k.split(".")[-1]
+    fmt = lambda v: "-" if v is None else f"{v:g}" if isinstance(v, float) else str(v)
+    labs = [" · ".join(f"{short(k)} {fmt(f.get(k))}" for k in diff) or "same inputs" for f in flat]
+    if len(set(labs)) < len(labs):
+        labs = [f"{lab} · run {m['run']['started'][5:16].replace('T', ' ')}" for lab, m in zip(labs, metas)]
+    return labs
+
+
+def compare(runs: list[dict]):
+    sb = st.sidebar
+    periods: dict[tuple, list] = {}
+    for r in runs:
+        h = r["meta"]["horizon"]
+        periods.setdefault((h["first"][:7], h["last"][:7]), []).append(r)
+    periods = {k: v for k, v in periods.items() if len(v) > 1}
+    if not periods:
+        st.info("Compare needs at least two saved runs over the same investing period.")
+        return
+    per = sb.selectbox("Investing period", list(periods), key="cmp_period",
+                       format_func=lambda k: f"{k[0]} to {k[1]} ({len(periods[k])} runs)",
+                       help="Only saved runs with the same rebalance dates can be compared.")
+    pool = {run_label(r["meta"]): r for r in periods[per]}
+    picked = sb.multiselect("Runs", list(pool), default=list(pool)[:2], max_selections=len(SERIES),
+                            key=f"cmp_runs_{per}", help="Newest first.")
+    if len(picked) < 2:
+        st.info("Pick at least two runs.")
+        return
+
+    loaded = []
+    for lab in picked:
+        p = pool[lab]["path"]
+        try:
+            mt = (p / "run.json").stat().st_mtime
+            r, mx, h, _ = analytics(str(p), mt)
+            loaded.append((r, mx, h, constraint_frame(str(p), mt)))
+        except FileNotFoundError as e:
+            st.warning(f"Skipped {p.name}: {e}")
+    if len(loaded) < 2:
+        return
+    labs = diff_labels([r.meta for r, *_ in loaded])
+    sets = [(lab, SERIES[j], mx, t) for j, (lab, (_, mx, _, t)) in enumerate(zip(labs, loaded))]
+
+    st.subheader(f"{per[0]} to {per[1]}")
+    notes = []
+    if len({tuple(r.meta["inputs"]["asset_types"]) for r, *_ in loaded}) > 1:
+        notes.append("asset types differ, so each run is measured against its own benchmark")
+    if len({r.meta["params_cache"].get("source") for r, *_ in loaded}) > 1:
+        notes.append("runs used different src/params estimates")
+    st.caption(f"{len(loaded)} runs, named by the inputs that differ."
+               + (" Note: " + "; ".join(notes) + "." if notes else ""))
+
+    rows = {
+        "Active return (bp/yr)": lambda h, i: f"{1e4 * h['active_ann']:+.1f}",
+        "Goal (bp/yr)": lambda h, i: f"{1e4 * i['g_annual']:g}",
+        "Goal met": lambda h, i: "yes" if h["goal_met"] else "no",
+        "Cumulative, portfolio / benchmark": lambda h, i: f"{h['cum_port']:.2%} / {h['cum_bench']:.2%}",
+        "Tracking error (bp/yr)": lambda h, i: f"{1e4 * h['te_ann']:.0f}",
+        "Information ratio": lambda h, i: f"{h['info_ratio']:.2f}",
+        "Hit rate": lambda h, i: f"{h['hit_rate']:.0%}",
+        "Max active drawdown (bp)": lambda h, i: f"{1e4 * h['max_active_drawdown_daily']:.0f}",
+        "Trading cost (bp, total)": lambda h, i: f"{h['cost_bp_total']:.1f}",
+        "Turnover (avg, ex first)": lambda h, i: f"{h['turnover_avg_ex_first']:.1%}",
+        "Holdings / effective N": lambda h, i: f"{h['holdings_avg']:.0f} / {h['eff_n_avg']:.0f}",
+        "Months with goal shortfall": lambda h, i: f"{h['shortfall_months']}",
+        "Months with widened bands": lambda h, i: f"{h['widened_months']}",
+    }
+    tbl = pd.DataFrame({lab: {k: f(h, r.meta["inputs"]) for k, f in rows.items()}
+                        for lab, (r, _, h, _) in zip(labs, loaded)})
+    st.dataframe(tbl, width="stretch")
+
+    cols = st.columns(2)
+    for j, (title, (fn, tip)) in enumerate(COMPARE.items()):
+        with cols[j % 2]:
+            st.markdown(f"**{title}**", help=tip)
+            st.plotly_chart(fn(sets), width="stretch", config={"displaylogo": False}, key=f"cmp_{j}")
+    st.markdown("**Binding constraints**", help="Share of rebalances where the constraint sits at its bound.")
+    st.plotly_chart(cmp_binding(sets), width="stretch", config={"displaylogo": False}, key="cmp_binding")
+
+
 # ---------- page ----------
 
 st.session_state.setdefault("level", "Basic")
-level = st.sidebar.segmented_control("View", ["Basic", "Advanced"], key="level",
-                                     help="Advanced adds overrides, formulas and data.")
+level = st.sidebar.segmented_control("View", ["Basic", "Advanced", "Compare"], key="level",
+                                     help="Advanced adds overrides, formulas and data. Compare overlays saved runs.")
 adv = (level or "Basic") == "Advanced"
 
 runs = saved_runs()
+if level == "Compare":
+    compare(runs)
+    st.stop()
 PREV = {run_label(r["meta"]): str(r["path"]) for r in runs}
 st.sidebar.selectbox("Previous runs", list(PREV), index=None, key="prev_run", placeholder=f"{len(PREV)} saved",
                      on_change=fill_from_run,
