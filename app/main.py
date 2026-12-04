@@ -4,7 +4,9 @@ Inputs map to RunConfig (configs/goal.toml supplies the defaults and overrides),
 are saved under results/runs, plots are the src.analytics set drawn with plotly. A saved run with the same inputs is
 loaded instead of re-run, and params come from results/cache/params when present.
 """
+import base64
 import json
+import re
 import sys
 import time
 from contextlib import contextmanager
@@ -28,6 +30,16 @@ from src.optimize.model import Settings  # noqa: E402
 from src.optimize.presets import IR_MAX, RISK_TOL, WARMUP, make_settings  # noqa: E402
 
 st.set_page_config(page_title="GoalPath-Bond", layout="wide")
+
+# replace Streamlit's running-man status icon (top right, shown while the script runs) with app/static/loading.gif
+_GIF = base64.b64encode((ROOT / "app" / "static" / "loading.gif").read_bytes()).decode()
+st.html(f"""<style>
+[data-testid="stStatusWidgetRunningIcon"] {{
+  width: 2.5rem; height: 2.5rem;
+  background: url("data:image/gif;base64,{_GIF}") center / contain no-repeat;
+}}
+[data-testid="stStatusWidgetRunningIcon"] > * {{ visibility: hidden; }}
+</style>""")
 
 BASE = RunConfig.from_toml(ROOT / "configs" / "goal.toml")
 RUNS = RESULTS / "runs"
@@ -106,16 +118,41 @@ def saved_runs() -> list[dict]:
         if "summary" not in m:          # legacy src.optimize.backtest runs
             continue
         try:
-            out.append(dict(path=f.parent, meta=m, norm=_norm(m["inputs"])))
+            out.append(dict(path=f.parent, meta=m, norm=_norm(m["inputs"]), name=run_name(f.parent)))
         except (TypeError, ValueError):
             continue
     return sorted(out, key=lambda r: r["meta"]["run"]["started"], reverse=True)
 
 
-def run_label(m: dict) -> str:
+# custom run names: kept in <run folder>/name.txt so the saved run itself (run.json, inputs matching) is untouched
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}")
+NAME_HELP = "Up to 40 letters, digits, spaces, - or _, starting with a letter or digit."
+
+
+def run_name(path: Path) -> str | None:
+    f = Path(path) / "name.txt"
+    return (f.read_text().strip() or None) if f.exists() else None
+
+
+def set_run_name(path: Path, name: str | None):
+    f = Path(path) / "name.txt"
+    if name:
+        f.write_text(name)
+    else:
+        f.unlink(missing_ok=True)
+
+
+def name_error(name: str) -> str | None:
+    return None if not name or NAME_RE.fullmatch(name) else NAME_HELP
+
+
+def run_label(r: dict) -> str:
+    m = r["meta"]
     i, h = m["inputs"], m["horizon"]
-    tag = f" · {i['tag']}" if i.get("tag") else ""
     when = m["run"]["started"][5:16].replace("T", " ")
+    if r.get("name"):
+        return f"{r['name']} · {h['first'][:7]} to {h['last'][:7]} · run {when}"
+    tag = f" · {i['tag']}" if i.get("tag") else ""
     return (f"{h['first'][:7]} to {h['last'][:7]} · k{i['k_max']} · g{1e4 * i['g_annual']:g} · "
             f"{i['risk_tol']} {i['mode']}{tag} · run {when}")
 
@@ -135,6 +172,11 @@ def progress_hook(cache, n: int):
     """Wrap cache.get (called once at the start of every month by loop.run) to drive a progress bar."""
     slot = st.empty()
     bar = slot.progress(0.0, text=f"0 / {n} months")
+    cat = st.empty()        # the loading gif, centred on screen for as long as the backtest runs
+    cat.html(f"""<div style="position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+                 z-index: 1000; pointer-events: none; padding: 16px; border-radius: 24px;
+                 background: rgba(127,127,127,0.15); backdrop-filter: blur(6px); box-shadow: 0 8px 30px rgba(0,0,0,0.15);">
+                 <img src="data:image/gif;base64,{_GIF}" alt="Running" style="width: 180px; height: 180px;"></div>""")
     get, state = cache.get, dict(k=0, hit=0, t=time.time())
 
     def tracked(d, data_fn):
@@ -154,6 +196,7 @@ def progress_hook(cache, n: int):
         del cache.get
         built = state["k"] - state["hit"]
         slot.empty()
+        cat.empty()
         st.toast(f"{state['k']} / {n} months · {state['hit']} from cache, {built} estimated · "
                  f"{time.time() - state['t']:.0f} s")
 
@@ -370,6 +413,17 @@ def tiles(h: dict, goal_bp: float, adv: bool):
             col.metric(label, val, delta, help=hlp, border=True)
 
 
+def _rename(path: Path, name: str):
+    """on_click of Save in the rename popover; keeps the previous-runs picker on the renamed run."""
+    ss = st.session_state
+    was_picked = PREV.get(ss.get("prev_run")) == str(path)
+    set_run_name(path, name or None)
+    if was_picked:
+        r = next(r for r in saved_runs() if str(r["path"]) == str(path))
+        ss.prev_run = run_label(r)
+    st.toast(f"Renamed to {name}" if name else "Name removed")
+
+
 def show(path: Path, adv: bool):
     try:
         r, mx, h, gap = analytics(str(path), (path / "run.json").stat().st_mtime)
@@ -377,7 +431,17 @@ def show(path: Path, adv: bool):
         st.error(str(e))
         return
     i = r.meta["inputs"]
-    st.subheader(r.meta["label"])
+    name = run_name(path)
+    head, ren = st.columns([5, 1], vertical_alignment="bottom")
+    head.subheader(name or r.meta["label"])
+    with ren.popover("Rename" if name else "Name this run", width="stretch"):
+        new = st.text_input("Run name", value=name or "", key=f"rename_{path.name}", max_chars=40,
+                            help=NAME_HELP + " Leave empty to remove the name.")
+        err = name_error(new.strip())
+        if err:
+            st.error(err)
+        st.button("Save", key=f"rename_save_{path.name}", disabled=bool(err), type="primary",
+                  on_click=_rename, args=(path, new.strip()))
     st.caption(f"{r.meta['horizon']['first']} to {r.meta['horizon']['returns_to']} · {h['months']} rebalances · "
                f"{', '.join(i['asset_types'])} · goal {1e4 * i['g_annual']:g} bp/yr · {i['risk_tol']} risk · "
                f"k_max {i['k_max']} · {i['mode']} · {path.name}")
@@ -464,25 +528,28 @@ def compare(runs: list[dict]):
     per = sb.selectbox("Investing period", list(periods), key="cmp_period",
                        format_func=lambda k: f"{k[0]} to {k[1]} ({len(periods[k])} runs)",
                        help="Only saved runs with the same rebalance dates can be compared.")
-    pool = {run_label(r["meta"]): r for r in periods[per]}
+    pool = {run_label(r): r for r in periods[per]}
     picked = sb.multiselect("Runs", list(pool), default=list(pool)[:2], max_selections=len(SERIES),
                             key=f"cmp_runs_{per}", help="Newest first.")
     if len(picked) < 2:
         st.info("Pick at least two runs.")
         return
 
-    loaded = []
+    loaded, names = [], []
     for lab in picked:
         p = pool[lab]["path"]
         try:
             mt = (p / "run.json").stat().st_mtime
             r, mx, h, _ = analytics(str(p), mt)
             loaded.append((r, mx, h, constraint_frame(str(p), mt)))
+            names.append(pool[lab]["name"])
         except FileNotFoundError as e:
             st.warning(f"Skipped {p.name}: {e}")
     if len(loaded) < 2:
         return
-    labs = diff_labels([r.meta for r, *_ in loaded])
+    # a run's custom name wins over the differing-inputs label; repeated names get the differing inputs added
+    labs = [f"{n} · {d}" if n and names.count(n) > 1 else n or d
+            for n, d in zip(names, diff_labels([r.meta for r, *_ in loaded]))]
     sets = [(lab, SERIES[j], mx, t) for j, (lab, (_, mx, _, t)) in enumerate(zip(labs, loaded))]
 
     st.subheader(f"{per[0]} to {per[1]}")
@@ -491,7 +558,7 @@ def compare(runs: list[dict]):
         notes.append("asset types differ, so each run is measured against its own benchmark")
     if len({r.meta["params_cache"].get("source") for r, *_ in loaded}) > 1:
         notes.append("runs used different src/params estimates")
-    st.caption(f"{len(loaded)} runs, named by the inputs that differ."
+    st.caption(f"{len(loaded)} runs, named by their custom name, else by the inputs that differ."
                + (" Note: " + "; ".join(notes) + "." if notes else ""))
 
     rows = {
@@ -533,7 +600,7 @@ runs = saved_runs()
 if level == "Compare":
     compare(runs)
     st.stop()
-PREV = {run_label(r["meta"]): str(r["path"]) for r in runs}
+PREV = {run_label(r): str(r["path"]) for r in runs}
 st.sidebar.selectbox("Previous runs", list(PREV), index=None, key="prev_run", placeholder=f"{len(PREV)} saved",
                      on_change=fill_from_run,
                      help="Shows the run and fills its inputs.")
@@ -556,8 +623,21 @@ if error:
     st.sidebar.error(error)
 hit, current = find_saved(cfg, runs) if cfg is not None else (None, False)
 use_saved = hit is not None and current and reuse
+new_name = st.sidebar.text_input("Run name (optional)", key="run_name", max_chars=40,
+                                 placeholder="e.g. high risk k150", help=NAME_HELP).strip()
+bad_name = name_error(new_name)
+if bad_name:
+    st.sidebar.error(bad_name)
+elif new_name and any(r["name"] == new_name for r in runs):
+    st.sidebar.caption("Another saved run already has this name; both keep it.")
+def _take_name():
+    """on_click of the run button: hand the typed name to this rerun and empty the box for the next run."""
+    st.session_state.pending_name = st.session_state.run_name.strip()
+    st.session_state.run_name = ""
+
+
 clicked = st.sidebar.button("Load saved run" if use_saved else "Run backtest", type="primary", width="stretch",
-                            disabled=cfg is None)
+                            disabled=cfg is None or bool(bad_name), on_click=_take_name)
 if hit is not None and not current:
     st.sidebar.caption("Matches a saved run estimated with older src/params, so it re-runs.")
 elif use_saved:
@@ -569,6 +649,9 @@ if clicked:
         st.session_state.run_path = str(hit)
     else:
         st.session_state.run_path = str(execute(cfg))
+    name = st.session_state.pop("pending_name", "")
+    if name:            # name the run just made or loaded (a loaded run's old name is replaced)
+        set_run_name(Path(st.session_state.run_path), name)
 
 if "run_path" in st.session_state:
     show(Path(st.session_state.run_path), adv)
