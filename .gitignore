@@ -10,4 +10,7 @@ data/raw/
 data/processed*/
 
 results/
-research_log/ 
+research_log/
+
+# personal final report drafts and figures
+deliverables/final_report/
