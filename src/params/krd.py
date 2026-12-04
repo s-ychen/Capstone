@@ -1,7 +1,7 @@
 """Bond repricing off the fitted Treasury curve: key-rate durations, duration, spread duration, convexity.
 
 A bond is priced as the PV of its remaining cash flows at exp(-(z(t) + s + bump(t)) t), where z is the fitted NSS
-zero curve and s the bond's constant spread over it (Deliverable 3, Section 2.1). Callables are treated as bullets.
+zero curve and s the bond's constant spread over it (final report, Section 4.5). Callables are treated as bullets.
 All sensitivities are per unit (decimal) yield change, in years.
 """
 from dataclasses import dataclass

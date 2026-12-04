@@ -1,4 +1,4 @@
-"""Assemble every optimizer input of the D3 multi-period model for one rebalance date.
+"""Assemble every optimizer input of the multi-period model (final report, Section 3) for one rebalance date.
 
     uv run python -m src.params --asof 2025-06-30 --H 2
 
@@ -54,7 +54,7 @@ class PeriodInputs:
     K: np.ndarray               # n x 8 key-rate durations at this date (aged bonds, constant curve)
     D: np.ndarray               # modified duration
     D_spr: np.ndarray           # spread duration: equal to D for spread products (additive spread), 0 for Treasuries
-    dts: np.ndarray             # duration times spread, the alternative credit-risk measure from D2 eq. 6
+    dts: np.ndarray             # duration times spread, the alternative credit-risk measure (final report, eq. 3)
     C: np.ndarray               # convexity
     F: np.ndarray               # n x (p + g), curve then credit factors, Q_hat = F F' + diag(psi)
     exits: np.ndarray           # E_{t+h}: bool, bonds that must have z = 0 (under one year to maturity)

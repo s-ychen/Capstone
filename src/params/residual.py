@@ -1,4 +1,4 @@
-"""Residual variance psi_i of each bond not explained by the curve (Deliverable 3, Section 2.1).
+"""Residual variance psi_i of each bond not explained by the curve (final report, Section 3.2.1).
 
 For each month-end pair (t-1, t): total return r = (dirty_t + cash paid - dirty_{t-1}) / dirty_{t-1}, residual
 e = r + k_{t-1}' dy_t, where k_{t-1} are the bond's key-rate durations at t-1. psi_i is the sample variance of e.

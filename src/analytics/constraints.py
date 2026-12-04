@@ -16,7 +16,7 @@ from src.optimize.model import Settings, bands
 
 from .daily import _params_dir
 
-RTOL, ATOL = 1e-3, 1e-6     # binding: within this of a bound (looser than the notebook's 1e-4 for the heuristic)
+RTOL, ATOL = 1e-3, 1e-6     # binding: within this of a bound (loose enough for the heuristic)
 COLS = ["date", "constraint", "value", "lower", "upper"]
 
 

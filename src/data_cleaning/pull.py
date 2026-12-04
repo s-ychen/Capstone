@@ -68,8 +68,7 @@ TRACE_COLS = {
 def connect():
     """Open the WRDS connection once (only when something actually has to be pulled). 
     WRDS_USERNAME comes from the repo .env; the password from ~/.pgpass.
-    sometimes it sends a Duo push still so have ur phone ready 
-    TODO: add some log that senses if the code is stalled waiting for the push """
+    WRDS may still send a Duo push, so have your phone ready."""
     global _db
     if _db is None:
         import wrds

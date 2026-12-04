@@ -2,7 +2,7 @@
 Cleaned daily prices -> the panels that get saved: one row per (bond, month) for prices_monthly, and the observed
 bond-days for prices_daily, only in months the bond was in AGG's start-of-month portfolio.
 
-Month-end price (Deliverable 3, step 5): the last observation of the month. If it falls in the final WINDOW_DAYS
+Month-end price: the last observation of the month. If it falls in the final WINDOW_DAYS
 trading days it is a proper month-end price (price_source = traded_window); an observation earlier in the month is
 still used but flagged (traded_month). A held month with no observation carries the last price forward (carried).
 is_stale is True unless traded_window, so stale months can be dropped when estimating residual variance.

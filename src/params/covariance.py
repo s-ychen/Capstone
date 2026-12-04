@@ -1,4 +1,4 @@
-"""Key-rate covariance and its principal components (Deliverable 3, Section 2.1 steps 1 and 3)."""
+"""Key-rate covariance and its principal components (final report, Section 3.2.1, steps 1 and 3)."""
 from typing import NamedTuple
 
 import numpy as np
@@ -57,7 +57,7 @@ class PCA(NamedTuple):
 
 
 def pca(Sigma: np.ndarray, p: int = 3) -> PCA:
-    """Top-p eigendecomposition of Sigma (D2 Appendix B.1): level, slope, curvature for p=3."""
+    """Top-p eigendecomposition of Sigma (final report, Section 2.3.2): level, slope, curvature for p=3."""
     vals, vecs = np.linalg.eigh(Sigma)
     order = np.argsort(vals)[::-1][:p]
     G, L = vecs[:, order], np.clip(vals[order], 0, None)
