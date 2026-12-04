@@ -24,9 +24,9 @@ RISK_TOL = {
 MODES = {
     # gamma: weight on tracking variance vs trading cost. In "return" mode it is only a tie-breaker.
     # goal_penalty: cost per unit of monthly goal shortfall, large so the goal gives way only when it must.
-    # cost_weight: "return" amortizes trading cost over a year, else one month of return never pays for a trade
-    "tracking": dict(gamma=3e3, goal_penalty=100.0, cost_weight=1.0),
-    "return": dict(gamma=10.0, goal_penalty=None, cost_weight=1 / 12),
+    # cost_weight: 1 in both. Amortizing over a year (1/12) in "return" tripled cost on the sandbox for a lower IR
+    "tracking": dict(gamma=1e3, goal_penalty=100.0, cost_weight=1.0),
+    "return": dict(gamma=10.0, goal_penalty=None, cost_weight=1.0),
 }
 DELTAS = ("delta_D", "delta_K", "delta_DTS", "delta_C")
 IR_MAX = 1.0    # ceiling on g / te_cap (information ratio). Sustained IRs above about 1 are rare, so a higher goal

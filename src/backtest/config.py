@@ -30,7 +30,9 @@ class RunConfig:
     overrides: dict = field(default_factory=dict)
     estimation: dict = field(default_factory=dict)
     catch_up: dict = field(default_factory=lambda: dict(on=True, cap=2.0, floor=0.0))
-    n_cand: int = 750               # candidate set size: n_cand largest eligible benchmark weights plus holdings
+    n_cand: float = 0.8             # candidate set size: n_cand largest eligible benchmark weights plus holdings.
+                                    # Below 1 it is a coverage target, e.g. 0.8: the largest bonds holding 80% of the
+                                    # benchmark, re-chosen each month
     tag: str = ""                   # appended to the run folder name
 
     def __post_init__(self):

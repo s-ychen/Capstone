@@ -33,7 +33,7 @@ OBJ_SCALE = 1e3     # solver objective = OBJ_SCALE * (gamma * variance + trading
 class Settings:
     H: int = 2
     omega: tuple = (0.5, 0.5)       # weights on tracking variance per planning date, sum 1 (first H used)
-    gamma: float = 3e3              # multiplier on tracking variance relative to proportional trading cost
+    gamma: float = 1e3              # multiplier on tracking variance relative to proportional trading cost
     k_max: int = 150
     max_active_w: float = 0.02      # x_i <= b_i + max_active_w (no shorting, so underweights are bounded by b_i)
     psi_floor: bool = False         # lift each bond's psi to its sector median (backtest.floor_psi). Off: src.params

@@ -9,7 +9,7 @@ risk_tol    = "medium"    # low | medium | high
 k_max       = 150         # max bonds held
 W           = 1_000_000   # wealth in dollars, sets the minimum lot weights
 mode        = "tracking"  # tracking | return
-n_cand      = 750         # candidate set: n_cand largest eligible benchmark weights plus holdings
+n_cand      = 0.8         # candidate set: below 1 the largest bonds covering that share of the benchmark, else a count; plus holdings
 
 # any Settings field (src/optimize/model.py), set after the presets and not scaled by the risk tolerance
 [overrides]
