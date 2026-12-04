@@ -5,6 +5,7 @@ bond i is in credit group g (else 0), L L' is the Ledoit-Wolf covariance of the 
 
 Q is never formed for the solver: the tracking variance of active weights a is ||F'a||^2 + sum(psi a^2).
 """
+
 from dataclasses import dataclass
 
 import numpy as np
@@ -15,19 +16,31 @@ from .covariance import estimate_sigma, pca
 
 @dataclass
 class FactorModel:
-    Sigma: np.ndarray       # m x m key-rate covariance (monthly)
-    Gamma: np.ndarray       # m x p
-    Lambda: np.ndarray      # p
-    explained: np.ndarray   # p variance shares
-    psi: np.ndarray         # n residual variances
-    n_obs: int              # observations behind Sigma (T_s)
-    credit_groups: tuple = ()           # credit factor names (corporate sectors), empty if no credit factors
-    credit_L: np.ndarray | None = None  # g x g Cholesky factor of the credit factor covariance
-    credit_n_obs: int = 0               # months behind credit_L
+    Sigma: np.ndarray  # m x m key-rate covariance (monthly)
+    Gamma: np.ndarray  # m x p
+    Lambda: np.ndarray  # p
+    explained: np.ndarray  # p variance shares
+    psi: np.ndarray  # n residual variances
+    n_obs: int  # observations behind Sigma (T_s)
+    credit_groups: (
+        tuple
+    ) = ()  # credit factor names (corporate sectors), empty if no credit factors
+    credit_L: np.ndarray | None = (
+        None  # g x g Cholesky factor of the credit factor covariance
+    )
+    credit_n_obs: int = 0  # months behind credit_L
 
 
-def fit_factor_model(dY, psi: np.ndarray, method: str = "ledoit_wolf", p: int = 3, halflife: float = 12,
-                     scale: float = 1.0, credit: np.ndarray | None = None, credit_groups=()) -> FactorModel:
+def fit_factor_model(
+    dY,
+    psi: np.ndarray,
+    method: str = "ledoit_wolf",
+    p: int = 3,
+    halflife: float = 12,
+    scale: float = 1.0,
+    credit: np.ndarray | None = None,
+    credit_groups=(),
+) -> FactorModel:
     """Estimate Sigma from key-rate changes dY, keep p principal components, attach residual variances psi.
 
     credit (g x T, NaN allowed) are the credit factor returns from residual.credit_factors. Their covariance is
@@ -36,7 +49,9 @@ def fit_factor_model(dY, psi: np.ndarray, method: str = "ledoit_wolf", p: int = 
     """
     Sigma = estimate_sigma(dY, method, halflife, scale)
     pc = pca(Sigma, p)
-    fm = FactorModel(Sigma, pc.Gamma, pc.Lambda, pc.explained, np.asarray(psi, float), len(dY))
+    fm = FactorModel(
+        Sigma, pc.Gamma, pc.Lambda, pc.explained, np.asarray(psi, float), len(dY)
+    )
     if credit is not None and len(credit_groups):
         X = credit[:, np.all(np.isfinite(credit), axis=0)].T
         if len(X) >= 3:
@@ -47,7 +62,9 @@ def fit_factor_model(dY, psi: np.ndarray, method: str = "ledoit_wolf", p: int = 
     return fm
 
 
-def credit_exposures(D_spr: np.ndarray, group: np.ndarray, fm: FactorModel) -> np.ndarray:
+def credit_exposures(
+    D_spr: np.ndarray, group: np.ndarray, fm: FactorModel
+) -> np.ndarray:
     """B, n x g: B_ig = -D_spr_i if bond i is in credit group g, else 0."""
     B = np.zeros((len(D_spr), len(fm.credit_groups)))
     for j, g in enumerate(fm.credit_groups):
@@ -56,8 +73,12 @@ def credit_exposures(D_spr: np.ndarray, group: np.ndarray, fm: FactorModel) -> n
     return B
 
 
-def loadings(K: np.ndarray, fm: FactorModel, D_spr: np.ndarray | None = None, group: np.ndarray | None = None
-             ) -> np.ndarray:
+def loadings(
+    K: np.ndarray,
+    fm: FactorModel,
+    D_spr: np.ndarray | None = None,
+    group: np.ndarray | None = None,
+) -> np.ndarray:
     """F = [K Gamma_p Lambda_p^{1/2}, B L], n x (p + g). Without D_spr and group (or credit factors) only the curve part.
     Rows with NaN K stay NaN."""
     F = K @ fm.Gamma * np.sqrt(fm.Lambda)
@@ -73,10 +94,12 @@ def dense_Q(F: np.ndarray, psi: np.ndarray) -> np.ndarray:
 
 def tracking_variance(F: np.ndarray, psi: np.ndarray, a: np.ndarray) -> float:
     """a'Qa without forming Q."""
-    return float(np.sum((F.T @ a) ** 2) + np.sum(psi * a ** 2))
+    return float(np.sum((F.T @ a) ** 2) + np.sum(psi * a**2))
 
 
-def theta_factor(F: np.ndarray, psi: np.ndarray, T_s: int) -> tuple[np.ndarray, np.ndarray]:
+def theta_factor(
+    F: np.ndarray, psi: np.ndarray, T_s: int
+) -> tuple[np.ndarray, np.ndarray]:
     """Factor form of the estimation-error covariance Theta = Q / T_s (covariance of a sample mean).
 
     As in the final report, Section 3.4. ||Theta^{1/2} x||_2 = sqrt(||F_th' x||^2 + sum(psi_th x^2)).

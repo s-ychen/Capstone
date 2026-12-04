@@ -9,6 +9,7 @@ needs, larger = more cautious) and tol_scale (multiplier on the duration, key ra
 flat or relative, see Settings.tol_mode).
 Low tolerance is tight on all three. Every value here is a placeholder until calibration.
 """
+
 from dataclasses import replace
 
 import numpy as np
@@ -29,12 +30,14 @@ MODES = {
     "return": dict(gamma=10.0, goal_penalty=None, cost_weight=1.0),
 }
 DELTAS = ("delta_D", "delta_K", "delta_DTS", "delta_C")
-IR_MAX = 1.0    # ceiling on g / te_cap (information ratio). Sustained IRs above about 1 are rare, so a higher goal
-                # is reported as infeasible for that risk tolerance instead of being chased
-WARMUP = 7      # month-ends of history needed before the start (6 monthly curve changes for Sigma and psi)
+IR_MAX = 1.0  # ceiling on g / te_cap (information ratio). Sustained IRs above about 1 are rare, so a higher goal
+# is reported as infeasible for that risk tolerance instead of being chased
+WARMUP = 7  # month-ends of history needed before the start (6 monthly curve changes for Sigma and psi)
 
 
-def make_settings(g: float, risk_tol: str, k_max: int, mode: str = "tracking", **overrides) -> Settings:
+def make_settings(
+    g: float, risk_tol: str, k_max: int, mode: str = "tracking", **overrides
+) -> Settings:
     """Settings from the user inputs. overrides set any Settings field after the presets (advanced use), e.g.
     te_cap=0.004, delta_D=0.3 (taken as given, not scaled), H=1, method="heuristic"."""
     if risk_tol not in RISK_TOL:
@@ -52,14 +55,18 @@ def make_settings(g: float, risk_tol: str, k_max: int, mode: str = "tracking", *
         eps2=r["eps2"],
         # the model's goal is robust active return >= -ret_slack per month, so the slack is minus the monthly goal
         ret_slack=-((1 + g) ** (1 / 12) - 1),
-        **{k: getattr(base, k) * r["tol_scale"] for k in DELTAS + ("tol_rel",)},   # floors are not scaled
+        **{
+            k: getattr(base, k) * r["tol_scale"] for k in DELTAS + ("tol_rel",)
+        },  # floors are not scaled
     )
     kw.update(overrides)
     if kw["te_cap"] is not None and g > IR_MAX * kw["te_cap"]:
-        raise ValueError(f"infeasible goal: g = {1e4 * g:.0f} bp/yr needs an information ratio (active return / "
-                         f"tracking error) of {g / kw['te_cap']:.1f} at a {1e4 * kw['te_cap']:.0f} bp TE cap "
-                         f"({risk_tol} risk tolerance), above the {IR_MAX:g} limit. At most "
-                         f"{1e4 * IR_MAX * kw['te_cap']:.0f} bp/yr: lower g or raise the risk tolerance")
+        raise ValueError(
+            f"infeasible goal: g = {1e4 * g:.0f} bp/yr needs an information ratio (active return / "
+            f"tracking error) of {g / kw['te_cap']:.1f} at a {1e4 * kw['te_cap']:.0f} bp TE cap "
+            f"({risk_tol} risk tolerance), above the {IR_MAX:g} limit. At most "
+            f"{1e4 * IR_MAX * kw['te_cap']:.0f} bp/yr: lower g or raise the risk tolerance"
+        )
     H = kw.get("H", base.H)
     if "omega" not in overrides:
         kw["omega"] = (1 / H,) * H
@@ -75,10 +82,16 @@ def horizon_dates(ends, start, T: float) -> tuple[list, pd.Timestamp]:
         raise ValueError("T must be at least one month")
     hit = np.flatnonzero(ends.to_period("M") == pd.Timestamp(start).to_period("M"))
     if not len(hit):
-        raise ValueError(f"no month-end in {pd.Timestamp(start):%Y-%m}, data covers {ends[0].date()} .. {ends[-1].date()}")
+        raise ValueError(
+            f"no month-end in {pd.Timestamp(start):%Y-%m}, data covers {ends[0].date()} .. {ends[-1].date()}"
+        )
     i0 = int(hit[0])
     if i0 < WARMUP:
-        raise ValueError(f"start needs {WARMUP} month-ends of history, earliest start is {ends[WARMUP].date()}")
+        raise ValueError(
+            f"start needs {WARMUP} month-ends of history, earliest start is {ends[WARMUP].date()}"
+        )
     if i0 + N >= len(ends):
-        raise ValueError(f"horizon runs past the data, latest start for T = {T} is {ends[len(ends) - 1 - N].date()}")
+        raise ValueError(
+            f"horizon runs past the data, latest start for T = {T} is {ends[len(ends) - 1 - N].date()}"
+        )
     return list(ends[i0 : i0 + N]), ends[i0 + N]

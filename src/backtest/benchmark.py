@@ -6,14 +6,19 @@ build_inputs takes agg_weight from the same month's holdings file and renormaliz
 priced at the as-of date, so data_for only cuts the universe to the month's benchmark (agg_weight is proportional to
 market value within a file, so the result is these weights).
 """
+
 import pandas as pd
 
 from src.data_cleaning import config as C
 
 
 class Benchmark:
-    def __init__(self, asset_types, path=C.PROCESSED_DIR / "agg_holdings_monthly.parquet"):
-        h = pd.read_parquet(path, columns=["holdings_date", "cusip", "asset_type", "agg_market_value"])
+    def __init__(
+        self, asset_types, path=C.PROCESSED_DIR / "agg_holdings_monthly.parquet"
+    ):
+        h = pd.read_parquet(
+            path, columns=["holdings_date", "cusip", "asset_type", "agg_market_value"]
+        )
         h = h[h.asset_type.isin(asset_types)]
         h["ym"] = h.holdings_date.dt.to_period("M")
         self.asset_types = tuple(asset_types)

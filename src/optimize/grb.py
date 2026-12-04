@@ -8,13 +8,25 @@
 Units and scaling are the same as the cvxpy path: solver weights X = W x in percent, objective times OBJ_SCALE with the
 scale folded into auxiliary variables, so every squared term enters as a plain sum of squares with coefficient 1.
 """
+
 import time
 
 import gurobipy as gp
 import numpy as np
 from gurobipy import GRB
 
-from .model import BP, OBJ_SCALE, W, Solution, _check, _ladder, _out_norm, _solution, _theta_out, bands
+from .model import (
+    BP,
+    OBJ_SCALE,
+    W,
+    Solution,
+    _check,
+    _ladder,
+    _out_norm,
+    _solution,
+    _theta_out,
+    bands,
+)
 
 _OK = (GRB.OPTIMAL, GRB.SUBOPTIMAL)
 _ENV = None
@@ -41,9 +53,15 @@ class _Model:
         self.X = [mod.addMVar(m, lb=0.0, name=f"x{h}") for h in range(H)]
         self.up = [mod.addMVar(m, lb=0.0, name=f"up{h}") for h in range(H)]
         self.um = [mod.addMVar(m, lb=0.0, name=f"um{h}") for h in range(H)]
-        self.delta_rows = []    # (constr, center, half_width, sign): rhs = center + sign * scale * half_width
-        self.ret_rows = []      # return goal constraints, removed together when the goal is dropped
-        self.te_rows = []       # (qconstr, cap, out): sum of squares <= (scale * cap)^2 - out^2, in percent units
+        self.delta_rows = (
+            []
+        )  # (constr, center, half_width, sign): rhs = center + sign * scale * half_width
+        self.ret_rows = (
+            []
+        )  # return goal constraints, removed together when the goal is dropped
+        self.te_rows = (
+            []
+        )  # (qconstr, cap, out): sum of squares <= (scale * cap)^2 - out^2, in percent units
         soft = s.objective == "tracking" and s.goal_penalty is not None
         self.ub0, self.ell = [], []
         c = P.c[S]
@@ -68,10 +86,14 @@ class _Model:
             qe.addTerms(np.ones(len(fv) + len(gv)), fv + gv, fv + gv)
             qe.addTerms(-1.0, tq)
             mod.addQConstr(qe <= 0)
-            cw = OBJ_SCALE * s.cost_weight / W                                  # up, um are in percent
+            cw = OBJ_SCALE * s.cost_weight / W  # up, um are in percent
             term = tq + cw * (c @ up) + cw * (c @ um)
             obj = term if obj is None else obj + term
-            xt = W * x_init if h == 0 else (q.drift_gross[S] / (1 + q.r_b)) * self.X[h - 1]
+            xt = (
+                W * x_init
+                if h == 0
+                else (q.drift_gross[S] / (1 + q.r_b)) * self.X[h - 1]
+            )
             mod.addConstr(X - xt == up - um)
             mod.addConstr(X.sum() == W)
             ub = np.full(m, GRB.INFINITY)
@@ -97,7 +119,9 @@ class _Model:
                 qt = gp.QuadExpr()
                 tv_ = fe.tolist() + ge.tolist()
                 qt.addTerms(np.ones(len(tv_)), tv_, tv_)
-                cap, out = W * s.te_cap / np.sqrt(12), W * _out_norm(P.model.psi, S, q.b_hat)
+                cap, out = W * s.te_cap / np.sqrt(12), W * _out_norm(
+                    P.model.psi, S, q.b_hat
+                )
                 self.te_rows.append((mod.addQConstr(qt <= cap**2 - out**2), cap, out))
             # return goal: mu'x - eps2 * ||Theta^(1/2) (x - b_hat)|| >= r_req, scaled by W (sv = W * ||.||).
             # The penalty is on the active weights so holding the benchmark costs nothing; bonds outside S add th_out.
@@ -106,18 +130,22 @@ class _Model:
             thP = mod.addMVar(m, lb=-GRB.INFINITY)
             sv = mod.addVar(lb=0.0)
             mod.addConstr(thF == P.theta_F[S].T @ X - W * (P.theta_F.T @ q.b_hat))
-            mod.addConstr(thP == np.sqrt(P.theta_psi[S]) * X - W * np.sqrt(P.theta_psi[S]) * bS)
+            mod.addConstr(
+                thP == np.sqrt(P.theta_psi[S]) * X - W * np.sqrt(P.theta_psi[S]) * bS
+            )
             qc = gp.QuadExpr()
             tv = thF.tolist() + thP.tolist()
             qc.addTerms(np.ones(len(tv)), tv, tv)
             qc.addConstant((W * _theta_out(P, S, q.b_hat)) ** 2)
             qc.addTerms(-1.0, sv, sv)
             self.ret_rows.append(mod.addQConstr(qc <= 0))
-            robust = q.mu_hat[S] @ X - s.eps2 * sv      # W * robust return of x
+            robust = q.mu_hat[S] @ X - s.eps2 * sv  # W * robust return of x
             if s.objective == "return":
-                obj = obj + (OBJ_SCALE * om[h] / W) * (W * (q.mu_hat @ q.b_hat) - robust)
+                obj = obj + (OBJ_SCALE * om[h] / W) * (
+                    W * (q.mu_hat @ q.b_hat) - robust
+                )
             elif soft:
-                sh = mod.addVar(lb=0.0)                 # goal shortfall in bp
+                sh = mod.addVar(lb=0.0)  # goal shortfall in bp
                 mod.addConstr(robust + (W / BP) * sh >= W * r_req)
                 obj = obj + (OBJ_SCALE * s.goal_penalty * om[h] / BP) * sh
             else:
@@ -127,8 +155,12 @@ class _Model:
         self.scale, self.dropped = 1.0, False
 
     def _delta(self, a, center, half, X):
-        self.delta_rows.append((self.mod.addConstr(a @ X <= center + half), center, half, 1))
-        self.delta_rows.append((self.mod.addConstr(a @ X >= center - half), center, half, -1))
+        self.delta_rows.append(
+            (self.mod.addConstr(a @ X <= center + half), center, half, 1)
+        )
+        self.delta_rows.append(
+            (self.mod.addConstr(a @ X >= center - half), center, half, -1)
+        )
 
     def set_tolerance(self, scale, dropped):
         if dropped and not self.dropped:
@@ -188,8 +220,20 @@ def solve_grb(P, S, x_init, s) -> Solution:
         raise RuntimeError(f"gurobi stage 2 failed (status {mod.Status})")
     xs, up0, um0 = M.values()
     heur_obj = mod.ObjVal / OBJ_SCALE
-    heur = _solution(P, S, xs, up0, um0, support, "optimal" if mod.Status == GRB.OPTIMAL else "optimal_inaccurate",
-                     scale, dropped, t0, {"method": "heuristic", "backend": "gurobipy", "objective": heur_obj}, s)
+    heur = _solution(
+        P,
+        S,
+        xs,
+        up0,
+        um0,
+        support,
+        "optimal" if mod.Status == GRB.OPTIMAL else "optimal_inaccurate",
+        scale,
+        dropped,
+        t0,
+        {"method": "heuristic", "backend": "gurobipy", "objective": heur_obj},
+        s,
+    )
     if s.method == "heuristic":
         return heur
     # the goal is out of reach for the heuristic: the MIP would spend its time proving the bound, not improving x
@@ -212,7 +256,11 @@ def solve_grb(P, S, x_init, s) -> Solution:
         M.X[h].ub = ub
         q = P.periods[h]
         bS = q.b_hat[S]
-        big = np.minimum(1.0, bS + s.max_active_w) if s.max_active_w is not None else np.ones(m)
+        big = (
+            np.minimum(1.0, bS + s.max_active_w)
+            if s.max_active_w is not None
+            else np.ones(m)
+        )
         z = mod.addMVar(m, vtype=GRB.BINARY)
         z.ub = allowed.astype(float)
         mod.addConstr(M.X[h] <= (W * big) * z)
@@ -226,7 +274,29 @@ def solve_grb(P, S, x_init, s) -> Solution:
     if mod.SolCount == 0:
         raise RuntimeError(f"gurobi misocp failed (status {status})")
     xs, up0, um0 = M.values()
-    st = "optimal" if status == GRB.OPTIMAL else "user_limit" if status == GRB.TIME_LIMIT else "optimal_inaccurate"
-    return _solution(P, S, xs, up0, um0, z0.X > 0.5, st, scale, dropped, t0,
-                     {"method": "misocp", "backend": "gurobipy", "objective": mod.ObjVal / OBJ_SCALE,
-                      "heuristic_objective": heur_obj, "mip_gap": float(mod.MIPGap), "nodes": int(mod.NodeCount)}, s)
+    st = (
+        "optimal"
+        if status == GRB.OPTIMAL
+        else "user_limit" if status == GRB.TIME_LIMIT else "optimal_inaccurate"
+    )
+    return _solution(
+        P,
+        S,
+        xs,
+        up0,
+        um0,
+        z0.X > 0.5,
+        st,
+        scale,
+        dropped,
+        t0,
+        {
+            "method": "misocp",
+            "backend": "gurobipy",
+            "objective": mod.ObjVal / OBJ_SCALE,
+            "heuristic_objective": heur_obj,
+            "mip_gap": float(mod.MIPGap),
+            "nodes": int(mod.NodeCount),
+        },
+        s,
+    )

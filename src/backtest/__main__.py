@@ -2,6 +2,7 @@
 
 One run of the config, or a sweep over the listed RunConfig fields or dotted section keys (overrides.*, estimation.*,
 catch_up.*). Values are parsed as TOML (numbers, strings, booleans); none gives None."""
+
 import argparse
 import logging
 import tomllib
@@ -20,9 +21,16 @@ def _value(v: str):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="python -m src.backtest", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(
+        prog="python -m src.backtest", description=__doc__.splitlines()[0]
+    )
     ap.add_argument("config", help="TOML file, see configs/goal.toml")
-    ap.add_argument("--sweep", nargs="+", metavar="FIELD=V1,V2", help="grid over RunConfig fields or section.key")
+    ap.add_argument(
+        "--sweep",
+        nargs="+",
+        metavar="FIELD=V1,V2",
+        help="grid over RunConfig fields or section.key",
+    )
     ap.add_argument("--name", default="", help="appended to the sweep folder name")
     ap.add_argument("--tag", help="appended to run folder names")
     ap.add_argument("--no-save", action="store_true")

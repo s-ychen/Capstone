@@ -3,6 +3,7 @@ All the helper functions for bond stuff (cusip8 to 9 conversions, accrued intere
 Bond maths used across the pipeline: CUSIP check digits, coupon schedules, accrued interest, cash flows, the
 Nelson-Siegel-Svensson zero curve formula, and solving yield to maturity / spread over the curve from a dirty price.
 """
+
 import logging
 
 import numpy as np
@@ -10,7 +11,7 @@ import pandas as pd
 
 log = logging.getLogger(__name__)
 DAYS_PER_YEAR = 365.25
-YIELD_FREQ = 2          # yields are quoted semiannual bond-equivalent
+YIELD_FREQ = 2  # yields are quoted semiannual bond-equivalent
 NSS_PARAMS = ["beta0", "beta1", "beta2", "beta3", "tau1", "tau2"]
 
 
@@ -40,24 +41,34 @@ def to_cusip9(cusip8):
 
 def coupon_dates(maturity, freq, earliest):
     """Coupon dates stepped back from maturity every 12/freq months until one falls on/before `earliest`.
-    Returns ascending datetime64[D]. Day-of-month is clipped to the month length (e.g. 31 -> 30 in June)."""
+    Returns ascending datetime64[D]. Day-of-month is clipped to the month length (e.g. 31 -> 30 in June).
+    """
     mat, earliest = pd.Timestamp(maturity), pd.Timestamp(earliest)
     step = max(round(12 / freq), 1)
     n_months = (mat.year - earliest.year) * 12 + mat.month - earliest.month
     back = step * np.arange(max(n_months // step + 2, 2))
-    m = (mat.year - 1970) * 12 + mat.month - 1 - back                       # months since 1970, descending
+    m = (mat.year - 1970) * 12 + mat.month - 1 - back  # months since 1970, descending
     first_of_month = m.astype("datetime64[M]").astype("datetime64[D]")
-    days_in_month = ((m + 1).astype("datetime64[M]").astype("datetime64[D]") - first_of_month).astype(int)
-    return (first_of_month + (np.minimum(mat.day, days_in_month) - 1).astype("timedelta64[D]"))[::-1]
+    days_in_month = (
+        (m + 1).astype("datetime64[M]").astype("datetime64[D]") - first_of_month
+    ).astype(int)
+    return (
+        first_of_month
+        + (np.minimum(mat.day, days_in_month) - 1).astype("timedelta64[D]")
+    )[::-1]
 
 
 def days_30_360(start, end):
     """30/360 (US) day count between two datetime64[D] arrays."""
+
     def ymd(d):
         month = d.astype("datetime64[M]")
-        return (d.astype("datetime64[Y]").astype(int) + 1970,
-                month.astype(int) % 12 + 1,
-                (d - month.astype("datetime64[D]")).astype(int) + 1)
+        return (
+            d.astype("datetime64[Y]").astype(int) + 1970,
+            month.astype(int) % 12 + 1,
+            (d - month.astype("datetime64[D]")).astype(int) + 1,
+        )
+
     (y1, m1, d1), (y2, m2, d2) = ymd(start), ymd(end)
     d1 = np.minimum(d1, 30)
     d2 = np.where((d2 == 31) & (d1 == 30), 30, d2)
@@ -119,18 +130,20 @@ def _bisect(f, n, lo, hi, iters=50):
 
 def solve_yield_and_spread(d, terms, curve):
     """Add ytm_solved (decimal, semiannual) and spread_bps (constant spread over the same-day NSS zero curve) to a
-    price frame with columns cusip, date, dirty_price. 
+    price frame with columns cusip, date, dirty_price.
     We use bisection to find the yield and spreads, so search for the number that makes the DCFs = obs dirty price numerically work
-    
+
     terms: one row per cusip with maturity_date, coupon_rate,coupon_frequency
-    Callable bonds are priced to maturity. 
+    Callable bonds are priced to maturity.
     Rows whose date has no fitted curve get spread nan."""
     d = d.copy()
     # initialize the arrays for ytm and spread
     ytm, spread = np.full(len(d), np.nan), np.full(len(d), np.nan)
     params = None
     if curve is not None:
-        params = curve.set_index("date")[NSS_PARAMS].reindex(d["date"]).to_numpy(float)   # NaN rows = no curve that day
+        params = (
+            curve.set_index("date")[NSS_PARAMS].reindex(d["date"]).to_numpy(float)
+        )  # NaN rows = no curve that day
     tm = terms.set_index("cusip")
     for cusip, idx in d.groupby("cusip").indices.items():
         if cusip not in tm.index:
@@ -154,7 +167,12 @@ def solve_yield_and_spread(d, terms, curve):
         # yield: the semiannual rate that discounts the cash flows back to the dirty price
         Tk, Ak, Pk = T[ok], A[ok], P[ok]
         m = YIELD_FREQ
-        ytm[idx[ok]] = _bisect(lambda y: (Ak * (1 + y[:, None] / m) ** (-m * Tk)).sum(1) - Pk, len(Pk), -0.2, 1.0)
+        ytm[idx[ok]] = _bisect(
+            lambda y: (Ak * (1 + y[:, None] / m) ** (-m * Tk)).sum(1) - Pk,
+            len(Pk),
+            -0.2,
+            1.0,
+        )
         # spread: the constant shift of that day's zero curve that reprices the bond
         if params is not None:
             pk = params[idx[ok]]
@@ -162,10 +180,21 @@ def solve_yield_and_spread(d, terms, curve):
             if has.any():
                 Z = np.stack([nss(Tk[i], pk[i]) for i in np.flatnonzero(has)])
                 Th, Ah, Ph = Tk[has], Ak[has], Pk[has]
-                s = _bisect(lambda x: (Ah * np.exp(-(Z + x[:, None]) * Th)).sum(1) - Ph, len(Ph), -0.2, 0.5)
+                s = _bisect(
+                    lambda x: (Ah * np.exp(-(Z + x[:, None]) * Th)).sum(1) - Ph,
+                    len(Ph),
+                    -0.2,
+                    0.5,
+                )
                 spread[idx[ok][has]] = s * 1e4
     d["ytm_solved"] = ytm
     d["spread_bps"] = spread
-    d["years_to_maturity"] = (d["cusip"].map(tm["maturity_date"]) - d["date"]).dt.days / DAYS_PER_YEAR
-    log.info("solved yields for %.1f%% of rows, spreads for %.1f%%", 100 * np.isfinite(ytm).mean(), 100 * np.isfinite(spread).mean())
+    d["years_to_maturity"] = (
+        d["cusip"].map(tm["maturity_date"]) - d["date"]
+    ).dt.days / DAYS_PER_YEAR
+    log.info(
+        "solved yields for %.1f%% of rows, spreads for %.1f%%",
+        100 * np.isfinite(ytm).mean(),
+        100 * np.isfinite(spread).mean(),
+    )
     return d

@@ -13,6 +13,7 @@ they match at the precision printed. Writes to --out:
 Needs data/processed (see README). The first run builds the parameter cache under results/cache (about 1 s per
 rebalance date); later runs reuse it. Exits 1 if any number differs from the report.
 """
+
 import argparse
 import logging
 import shutil
@@ -25,8 +26,8 @@ from src.backtest import Context, RunConfig, run
 from src.backtest.results import RESULTS
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "goal.toml"
-TRAIN = dict(start="2018-03", T=1.75)       # 21 rebalances, 2018-03-29 to 2019-11-29
-RUNS = {                                    # name -> changes to configs/goal.toml (test window, tracking, g = 50 bp)
+TRAIN = dict(start="2018-03", T=1.75)  # 21 rebalances, 2018-03-29 to 2019-11-29
+RUNS = {  # name -> changes to configs/goal.toml (test window, tracking, g = 50 bp)
     "tracking_train": TRAIN,
     "return_train": dict(mode="return", g_annual=0.0, **TRAIN),
     "tracking_test": {},
@@ -35,16 +36,34 @@ RUNS = {                                    # name -> changes to configs/goal.to
 
 # row -> (summary value at the printed precision, format)
 ROWS = {
-    "cumulative return, portfolio (%)": (lambda s: round(100 * s["cum_port"], 2), "{:.2f}"),
-    "cumulative return, benchmark (%)": (lambda s: round(100 * s["cum_bench"], 2), "{:.2f}"),
+    "cumulative return, portfolio (%)": (
+        lambda s: round(100 * s["cum_port"], 2),
+        "{:.2f}",
+    ),
+    "cumulative return, benchmark (%)": (
+        lambda s: round(100 * s["cum_bench"], 2),
+        "{:.2f}",
+    ),
     "active return (bp/yr)": (lambda s: round(1e4 * s["active_ann"], 1), "{:.1f}"),
-    "goal met": (lambda s: ("yes" if s["goal_met"] else "no") if s["goal_ann"] > 0 else "n/a", "{}"),
+    "goal met": (
+        lambda s: ("yes" if s["goal_met"] else "no") if s["goal_ann"] > 0 else "n/a",
+        "{}",
+    ),
     "realized TE, monthly (bp/yr)": (lambda s: round(1e4 * s["te_ann"], 1), "{:.1f}"),
-    "ex-ante TE, average (bp/yr)": (lambda s: round(1e4 * s["te_fcst_ann_avg"], 1), "{:.1f}"),
-    "realized / ex-ante TE": (lambda s: round(s["te_ann"] / s["te_fcst_ann_avg"], 1), "{:.1f}"),
+    "ex-ante TE, average (bp/yr)": (
+        lambda s: round(1e4 * s["te_fcst_ann_avg"], 1),
+        "{:.1f}",
+    ),
+    "realized / ex-ante TE": (
+        lambda s: round(s["te_ann"] / s["te_fcst_ann_avg"], 1),
+        "{:.1f}",
+    ),
     "information ratio": (lambda s: round(s["info_ratio"], 2), "{:.2f}"),
     "hit rate (%)": (lambda s: round(100 * s["hit_rate"]), "{:.0f}"),
-    "turnover, average after first month (%)": (lambda s: round(100 * s["turnover_avg_ex_first"], 1), "{:.1f}"),
+    "turnover, average after first month (%)": (
+        lambda s: round(100 * s["turnover_avg_ex_first"], 1),
+        "{:.1f}",
+    ),
     "trading cost, total (bp)": (lambda s: round(s["cost_bp_total"], 1), "{:.1f}"),
 }
 
@@ -58,7 +77,9 @@ REPORT = {
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="python -m src.reproduce", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(
+        prog="python -m src.reproduce", description=__doc__.splitlines()[0]
+    )
     ap.add_argument("--out", type=Path, default=RESULTS / "reproduce")
     ap.add_argument("--no-figures", action="store_true")
     args = ap.parse_args()
@@ -79,19 +100,33 @@ def main():
         r.save(args.out / "runs", name=name)
         runs[name] = r
 
-    ours = pd.DataFrame({k: [f(r.summary) for f, _ in ROWS.values()] for k, r in runs.items()}, index=list(ROWS))
+    ours = pd.DataFrame(
+        {k: [f(r.summary) for f, _ in ROWS.values()] for k, r in runs.items()},
+        index=list(ROWS),
+    )
     report = pd.DataFrame(REPORT, index=list(ROWS))
     ours.to_csv(args.out / "table11.csv")
-    show = pd.DataFrame({k: [fmt.format(v) for v, (_, fmt) in zip(ours[k], ROWS.values())] for k in ours},
-                        index=ours.index)
+    show = pd.DataFrame(
+        {
+            k: [fmt.format(v) for v, (_, fmt) in zip(ours[k], ROWS.values())]
+            for k in ours
+        },
+        index=ours.index,
+    )
     print("\nTable 11: tracking and return mode, medium risk tolerance\n")
     print(show.to_string())
-    bad = [(row, k, ours.at[row, k], report.at[row, k]) for row in ROWS for k in RUNS
-           if ours.at[row, k] != report.at[row, k]]
+    bad = [
+        (row, k, ours.at[row, k], report.at[row, k])
+        for row in ROWS
+        for k in RUNS
+        if ours.at[row, k] != report.at[row, k]
+    ]
     for row, k, got, want in bad:
         print(f"MISMATCH {k}, {row}: got {got}, report {want}")
-    print(f"\n{'all' if not bad else len(ROWS) * len(RUNS) - len(bad)} of {len(ROWS) * len(RUNS)} values match "
-          f"the report. Saved to {args.out}")
+    print(
+        f"\n{'all' if not bad else len(ROWS) * len(RUNS) - len(bad)} of {len(ROWS) * len(RUNS)} values match "
+        f"the report. Saved to {args.out}"
+    )
 
     if not args.no_figures:
         from src.analytics import daily as D

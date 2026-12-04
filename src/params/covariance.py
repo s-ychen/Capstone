@@ -1,4 +1,5 @@
 """Key-rate covariance and its principal components (final report, Section 3.2.1, steps 1 and 3)."""
+
 from typing import NamedTuple
 
 import numpy as np
@@ -11,7 +12,9 @@ TRADING_DAYS_PER_MONTH = 21
 METHODS = ("sample", "ewma", "ledoit_wolf")
 
 
-def key_rate_changes(curve: pd.DataFrame, end=None, freq: str = "M", window: int | None = None) -> pd.DataFrame:
+def key_rate_changes(
+    curve: pd.DataFrame, end=None, freq: str = "M", window: int | None = None
+) -> pd.DataFrame:
     """One-period changes of the 8 key-rate zero yields (decimal). freq "M" uses month-end curves, "D" daily curves.
 
     end drops later dates (no look-ahead); window keeps only the last `window` changes. With freq="D" pass
@@ -28,7 +31,9 @@ def key_rate_changes(curve: pd.DataFrame, end=None, freq: str = "M", window: int
     return dy.tail(window) if window else dy
 
 
-def estimate_sigma(dY, method: str = "ledoit_wolf", halflife: float = 12, scale: float = 1.0) -> np.ndarray:
+def estimate_sigma(
+    dY, method: str = "ledoit_wolf", halflife: float = 12, scale: float = 1.0
+) -> np.ndarray:
     """m x m covariance of key-rate changes (rows are periods, oldest first).
 
     sample: np.cov (ddof 1). ewma: exponentially weighted with the given halflife in periods, newest weighted most,
@@ -42,7 +47,7 @@ def estimate_sigma(dY, method: str = "ledoit_wolf", halflife: float = 12, scale:
         w = 0.5 ** (np.arange(len(X))[::-1] / halflife)
         w /= w.sum()
         Xc = X - w @ X
-        S = (Xc * w[:, None]).T @ Xc / (1 - (w ** 2).sum())
+        S = (Xc * w[:, None]).T @ Xc / (1 - (w**2).sum())
     elif method == "ledoit_wolf":
         S = LedoitWolf().fit(X).covariance_
     else:
@@ -51,9 +56,11 @@ def estimate_sigma(dY, method: str = "ledoit_wolf", halflife: float = 12, scale:
 
 
 class PCA(NamedTuple):
-    Gamma: np.ndarray       # m x p eigenvectors (columns), each signed so its largest-magnitude loading is positive
-    Lambda: np.ndarray      # p eigenvalues, descending
-    explained: np.ndarray   # p variance shares of the total trace
+    Gamma: (
+        np.ndarray
+    )  # m x p eigenvectors (columns), each signed so its largest-magnitude loading is positive
+    Lambda: np.ndarray  # p eigenvalues, descending
+    explained: np.ndarray  # p variance shares of the total trace
 
 
 def pca(Sigma: np.ndarray, p: int = 3) -> PCA:

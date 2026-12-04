@@ -6,6 +6,7 @@ Returns with a stale endpoint are dropped. build_inputs then removes the credit 
 each bond's variance toward a duration-scaled sector prior (shrink_psi). estimate_psi is the older plain estimate:
 sample variance, sector median for bonds with fewer than min_obs returns.
 """
+
 import numpy as np
 import pandas as pd
 
@@ -14,8 +15,13 @@ from src.data_cleaning.treasury_curve import KEY_COLS
 from .krd import CashflowTable, analytics, build_cashflows, cash_between, nss_params
 
 
-def residual_returns(table: CashflowTable, panel: pd.DataFrame, curve: pd.DataFrame, as_of,
-                     window: int | None = None) -> tuple[np.ndarray, pd.DatetimeIndex]:
+def residual_returns(
+    table: CashflowTable,
+    panel: pd.DataFrame,
+    curve: pd.DataFrame,
+    as_of,
+    window: int | None = None,
+) -> tuple[np.ndarray, pd.DatetimeIndex]:
     """n x (T-1) residual matrix (NaN where invalid) and the month-end dates of each return (period end).
 
     panel is the month-end panel; only month-ends up to as_of are used.
@@ -23,13 +29,21 @@ def residual_returns(table: CashflowTable, panel: pd.DataFrame, curve: pd.DataFr
     dates = _month_ends(panel)
     dates = dates[dates <= pd.Timestamp(as_of)]
     if window:
-        dates = dates[-(window + 1):]
+        dates = dates[-(window + 1) :]
     dirty, spread, stale = _wide(panel, table.cusips, dates)
     cv = curve.set_index("date").loc[dates]
     E = np.full((len(table.cusips), len(dates) - 1), np.nan)
     for k in range(1, len(dates)):
-        E[:, k - 1] = _residual(table, dates[k - 1], dates[k], cv.iloc[k - 1], cv.iloc[k], dirty[:, k - 1:k + 1],
-                                spread[:, k - 1], stale[:, k - 1:k + 1])
+        E[:, k - 1] = _residual(
+            table,
+            dates[k - 1],
+            dates[k],
+            cv.iloc[k - 1],
+            cv.iloc[k],
+            dirty[:, k - 1 : k + 1],
+            spread[:, k - 1],
+            stale[:, k - 1 : k + 1],
+        )
     return E, dates[1:]
 
 
@@ -39,10 +53,15 @@ def _month_ends(panel: pd.DataFrame) -> pd.DatetimeIndex:
 
 def _wide(panel: pd.DataFrame, cusips, dates):
     """(dirty, spread_bps, stale) as cusips x dates arrays; a missing month counts as stale."""
-    wide = {c: panel[c].unstack("month_end").reindex(index=cusips, columns=dates)
-            for c in ("dirty_price", "spread_bps", "stale")}
-    return (wide["dirty_price"].to_numpy(float), wide["spread_bps"].to_numpy(float),
-            (wide["stale"] != False).to_numpy(bool))  # noqa: E712
+    wide = {
+        c: panel[c].unstack("month_end").reindex(index=cusips, columns=dates)
+        for c in ("dirty_price", "spread_bps", "stale")
+    }
+    return (
+        wide["dirty_price"].to_numpy(float),
+        wide["spread_bps"].to_numpy(float),
+        (wide["stale"] != False).to_numpy(bool),
+    )  # noqa: E712
 
 
 def _residual(table, d0, d1, cv0, cv1, dirty, spread0, stale) -> np.ndarray:
@@ -58,7 +77,13 @@ def _subset(table: CashflowTable, rows: np.ndarray) -> CashflowTable:
     """The bonds where rows is True, cash flows kept in order."""
     m = rows[table.idx]
     remap = np.cumsum(rows) - 1
-    return CashflowTable(table.cusips[rows], remap[table.idx[m]], table.date[m], table.coupon[m], table.principal[m])
+    return CashflowTable(
+        table.cusips[rows],
+        remap[table.idx[m]],
+        table.date[m],
+        table.coupon[m],
+        table.principal[m],
+    )
 
 
 class ResidualPanel:
@@ -70,12 +95,16 @@ class ResidualPanel:
     """
 
     def __init__(self, terms: pd.DataFrame, panel: pd.DataFrame, curve: pd.DataFrame):
-        terms = terms[terms["maturity_date"].notna() & terms["coupon_rate"].notna()].reset_index(drop=True)
+        terms = terms[
+            terms["maturity_date"].notna() & terms["coupon_rate"].notna()
+        ].reset_index(drop=True)
         self.dates = _month_ends(panel)
         # same earliest as build_inputs, so every bond has its cash flows from the first month-end on
         self.table = build_cashflows(terms, self.dates.min() - pd.Timedelta(days=400))
         self.pos = pd.Index(self.table.cusips)
-        self.dirty, self.spread, self.stale = _wide(panel, self.table.cusips, self.dates)
+        self.dirty, self.spread, self.stale = _wide(
+            panel, self.table.cusips, self.dates
+        )
         self.curve = curve.set_index("date")
         self.cols: list[np.ndarray] = []
 
@@ -87,11 +116,20 @@ class ResidualPanel:
         n = int((self.dates <= pd.Timestamp(as_of)).sum())
         for k in range(len(self.cols) + 1, n):
             d0, d1 = self.dates[k - 1], self.dates[k]
-            live = ~self.stale[:, k - 1] & ~self.stale[:, k]    # every other row is NaN anyway
+            live = (
+                ~self.stale[:, k - 1] & ~self.stale[:, k]
+            )  # every other row is NaN anyway
             col = np.full(len(live), np.nan)
-            col[live] = _residual(_subset(self.table, live), d0, d1, self.curve.loc[d0], self.curve.loc[d1],
-                                  self.dirty[live, k - 1:k + 1], self.spread[live, k - 1],
-                                  self.stale[live, k - 1:k + 1])
+            col[live] = _residual(
+                _subset(self.table, live),
+                d0,
+                d1,
+                self.curve.loc[d0],
+                self.curve.loc[d1],
+                self.dirty[live, k - 1 : k + 1],
+                self.spread[live, k - 1],
+                self.stale[live, k - 1 : k + 1],
+            )
             self.cols.append(col)
         lo = max(0, n - 1 - window) if window else 0
         rows = self.pos.get_indexer(cusips)
@@ -99,10 +137,12 @@ class ResidualPanel:
             raise KeyError(f"{(rows < 0).sum()} cusips not in the residual panel")
         if n - 1 <= lo:
             return np.full((len(rows), 0), np.nan)
-        return np.column_stack(self.cols[lo:n - 1])[rows]
+        return np.column_stack(self.cols[lo : n - 1])[rows]
 
 
-def estimate_psi(E: np.ndarray, sector: np.ndarray, min_obs: int = 6) -> tuple[np.ndarray, np.ndarray]:
+def estimate_psi(
+    E: np.ndarray, sector: np.ndarray, min_obs: int = 6
+) -> tuple[np.ndarray, np.ndarray]:
     """(psi, n_obs) from the residual matrix. Bonds under min_obs take their sector median; a sector with none
     takes the overall median."""
     n_obs = np.isfinite(E).sum(axis=1)
@@ -110,15 +150,22 @@ def estimate_psi(E: np.ndarray, sector: np.ndarray, min_obs: int = 6) -> tuple[n
     enough = n_obs >= min_obs
     psi[enough] = np.nanvar(E[enough], axis=1, ddof=1)
     if not enough.any():
-        raise ValueError(f"no bond has {min_obs} residual returns; widen the window or lower min_obs")
+        raise ValueError(
+            f"no bond has {min_obs} residual returns; widen the window or lower min_obs"
+        )
     s = pd.Series(psi, index=pd.Index(sector))
     med = s.groupby(level=0).transform("median").to_numpy()
     psi = np.where(enough, psi, np.where(np.isfinite(med), med, np.nanmedian(psi)))
     return psi, n_obs
 
 
-def credit_factors(E: np.ndarray, D_spr: np.ndarray, group: np.ndarray, min_bonds: int = 20, min_months: int = 3
-                   ) -> tuple[list, np.ndarray, np.ndarray]:
+def credit_factors(
+    E: np.ndarray,
+    D_spr: np.ndarray,
+    group: np.ndarray,
+    min_bonds: int = 20,
+    min_months: int = 3,
+) -> tuple[list, np.ndarray, np.ndarray]:
     """Credit factor returns and the residuals left after removing them.
 
     Each credit group g (a corporate sector) gets one factor per month: the implied common spread change
@@ -151,8 +198,14 @@ def credit_factors(E: np.ndarray, D_spr: np.ndarray, group: np.ndarray, min_bond
     return groups, S, U
 
 
-def shrink_psi(U: np.ndarray, D: np.ndarray, sector: np.ndarray, min_obs: int = 6, n0: float = 12,
-               d_floor: float = 0.25) -> tuple[np.ndarray, np.ndarray]:
+def shrink_psi(
+    U: np.ndarray,
+    D: np.ndarray,
+    sector: np.ndarray,
+    min_obs: int = 6,
+    n0: float = 12,
+    d_floor: float = 0.25,
+) -> tuple[np.ndarray, np.ndarray]:
     """(psi, n_obs) with each bond's sample variance shrunk toward a duration-scaled sector prior.
 
     prior_i = D_i^2 * kappa_s, kappa_s = median of s2_i / D_i^2 over the sector's bonds with at least min_obs returns
@@ -162,11 +215,18 @@ def shrink_psi(U: np.ndarray, D: np.ndarray, sector: np.ndarray, min_obs: int = 
     n_obs = np.isfinite(U).sum(axis=1)
     enough = n_obs >= min_obs
     if not enough.any():
-        raise ValueError(f"no bond has {min_obs} residual returns; widen the window or lower min_obs")
+        raise ValueError(
+            f"no bond has {min_obs} residual returns; widen the window or lower min_obs"
+        )
     s2 = np.zeros(len(U))
     s2[enough] = np.nanvar(U[enough], axis=1, ddof=1)
     D2 = np.maximum(np.nan_to_num(D), d_floor) ** 2
-    k = pd.Series(np.where(enough, s2 / D2, np.nan)).groupby(np.asarray(sector)).transform("median").to_numpy()
+    k = (
+        pd.Series(np.where(enough, s2 / D2, np.nan))
+        .groupby(np.asarray(sector))
+        .transform("median")
+        .to_numpy()
+    )
     k = np.where(np.isfinite(k), k, np.nanmedian(np.where(enough, s2 / D2, np.nan)))
     prior = k * D2
     psi = np.where(enough, (n_obs * s2 + n0 * prior) / (n_obs + n0), prior)
