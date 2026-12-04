@@ -257,7 +257,7 @@ ADV = dict(
     adv_gap=100 * BASE.overrides.get("mip_gap", 0.01), adv_mipcand=int(BASE.overrides.get("mip_cand", 150)),
     adv_tolmode=BASE.overrides.get("tol_mode", "relative"),
     adv_tecap=None, adv_eps2=None, adv_dD=None, adv_tolrel=None, adv_maw=None, adv_gamma=None, adv_gpen=None,
-    adv_cw=None, adv_ncand=BASE.n_cand, adv_cu=BASE.catch_up["on"], adv_cucap=float(BASE.catch_up["cap"]),
+    adv_cw=None, adv_ncand=float(BASE.n_cand), adv_cu=BASE.catch_up["on"], adv_cucap=float(BASE.catch_up["cap"]),
     adv_cufloor=1e4 * BASE.catch_up["floor"], adv_sig="ledoit_wolf", adv_hl=12.0, adv_p=3, adv_win=None,
     adv_minobs=6, adv_credit=True, adv_psi=12.0, adv_reuse=True,
 )
@@ -290,7 +290,7 @@ def fill_from_run():
     for f, v in i.estimation.items():
         if f in EST_KEYS:
             ss[EST_KEYS[f]] = 0.0 if (f == "psi_n0" and v is None) else v
-    ss.update(adv_ncand=i.n_cand, adv_cu=i.catch_up["on"], adv_cucap=float(i.catch_up["cap"]),
+    ss.update(adv_ncand=float(i.n_cand), adv_cu=i.catch_up["on"], adv_cucap=float(i.catch_up["cap"]),
               adv_cufloor=1e4 * i.catch_up["floor"])
     if (i.overrides, i.estimation, i.catch_up, i.n_cand) != (BASE.overrides, {}, BASE.catch_up, BASE.n_cand):
         ss.level = "Advanced"       # the basic view would drop this run's advanced settings
@@ -356,8 +356,9 @@ def advanced_inputs(base: dict) -> tuple[dict, dict, dict, int, bool]:
     ov |= {k: v for k, v in extra.items() if v is not None}
 
     with sb.expander("Rolling loop"):
-        n_cand = st.number_input("Candidate set size", 50, 5000, step=50, key="adv_ncand",
-                                 help="Largest benchmark bonds considered, plus holdings.")
+        n_cand = st.number_input("Candidate set size", 0.05, 5000.0, step=0.05, key="adv_ncand", format="%g",
+                                 help="Below 1: the largest bonds covering that share of the benchmark weight. "
+                                      "1 or more: that many of the largest bonds. Plus holdings.")
         cu = dict(
             on=st.toggle("Goal catch-up", key="adv_cu",
                          help="Re-aim each month to still reach the goal."),
@@ -387,7 +388,7 @@ def advanced_inputs(base: dict) -> tuple[dict, dict, dict, int, bool]:
         st.caption("Changing these builds a new params cache.")
 
     reuse = sb.toggle("Reuse saved run when inputs match", key="adv_reuse")
-    return ov, est, cu, int(n_cand), reuse
+    return ov, est, cu, (n_cand if n_cand < 1 else int(n_cand)), reuse
 
 
 # ---------- results ----------

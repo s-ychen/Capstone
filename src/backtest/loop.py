@@ -33,17 +33,21 @@ class Frames(NamedTuple):
     risk: pd.DataFrame          # (date, factor) ex-ante active variance split, monthly units
 
 
-def candidates(P, hold: dict, k_max: int, H: int, n_cand: int, max_active_w: float | None = None):
+def candidates(P, hold: dict, k_max: int, H: int, n_cand: float, max_active_w: float | None = None):
     """Candidate index set S and x_init (current holdings on S). S is the n_cand largest benchmark weights among
     eligible bonds (not stale, not exiting, minimum lot small enough that k_max lots fit and, with max_active_w,
-    within the per-bond cap b_i + max_active_w) plus current holdings."""
+    within the per-bond cap b_i + max_active_w) plus current holdings. n_cand below 1 is a coverage target instead:
+    the fewest largest eligible bonds whose benchmark weight reaches that share of the whole benchmark."""
     q = P.periods[0]
     pos = {c: i for i, c in enumerate(P.cusips)}
     lot_ok = np.all([(pe.ell <= 0.5 / k_max) & (max_active_w is None or pe.ell <= pe.b_hat + max_active_w)
                      for pe in P.periods[:H]], axis=0)
     eligible = ~P.stale & ~q.exits & np.isfinite(q.mu_hat) & lot_ok
     el = np.flatnonzero(eligible)
-    top = el[np.argsort(-q.b_hat[el])[:n_cand]]
+    order = el[np.argsort(-q.b_hat[el])]
+    if n_cand < 1:
+        n_cand = int(np.searchsorted(np.cumsum(q.b_hat[order]), n_cand * q.b_hat.sum())) + 1
+    top = order[:int(n_cand)]
     S = np.unique(np.concatenate([top, [pos[c] for c in hold]])).astype(int)
     x_init = np.array([hold.get(P.cusips[i], 0.0) for i in S])
     return S, x_init
@@ -66,7 +70,7 @@ def _risk_split(P, q, a) -> dict:
     return out
 
 
-def run(s: Settings, dates, ends, data, data_for, table, params, n_cand: int,
+def run(s: Settings, dates, ends, data, data_for, table, params, n_cand: float,
         catch_up: dict = CATCH_UP) -> Frames:
     """One run over dates. params.get(d, data_for) returns Params at d (see cache.ParamsCache). data_for(d) returns
     data with the universe cut to the benchmark at d. s.ret_slack holds the original goal."""
