@@ -3,7 +3,7 @@ Main file to run the data collection, processing, engineering pipeline.
 
 Outputs are parquet files for the agg_holdings, bond_universe, prices_monthly, prices_daily and yield_curve_daily, from config.OUTPUT_START on. Raw data is pulled for [START_DATE, END_DATE] (cached in data/raw).
 
-run with uv run python -m data_cleaning.run_pipeline with params --refresh, --skip-mbs, --skip-corporates (to make run faster)
+run with uv run python -m src.data_cleaning.run_pipeline with params --refresh, --skip-mbs, --skip-corporates (to make run faster)
 
   holdings.py        AGG's start-of-month holdings for every month (the bond universe)
   pull.py            WRDS connection, cache and queries

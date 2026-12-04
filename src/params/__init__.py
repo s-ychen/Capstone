@@ -1,4 +1,4 @@
-"""Estimators for the GoalPath-Bond optimization inputs (Deliverable 3)."""
+"""Estimators for the GoalPath-Bond optimization inputs."""
 from .covariance import estimate_sigma, key_rate_changes, pca
 from .factor_model import dense_Q, fit_factor_model, loadings, theta_factor, tracking_variance
 from .forecast import drift_portfolio, expected_returns, forecast_benchmark

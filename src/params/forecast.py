@@ -1,4 +1,4 @@
-"""Forecasts for the multi-period model (Deliverable 3, Section 2.3), all under today's constant curve.
+"""Forecasts for the multi-period model (final report, Section 3.2.2), all under today's constant curve.
 
 Index entries are not forecast here: they need Treasury auction announcements, which the data pipeline does not hold.
 """
@@ -21,7 +21,7 @@ def expected_returns(table: CashflowTable, start, params: np.ndarray, spread: np
     """One-month gross-minus-one return from `start` to the next month-end, off the same curve.
 
     r = (price at the next month-end + cash paid in the month) / price now - 1, with each bond's spread held.
-    Reprices at the shorter maturity rather than using carry + roll-down to first order (D3 Section 2.3.2).
+    Reprices at the shorter maturity rather than using carry + roll-down to first order (final report, eq. 14).
     NaN where the bond has no value today. A bond that matures in the month returns its redemption.
     """
     end = step_date(start, 1)
@@ -50,5 +50,5 @@ def benchmark_return(b: np.ndarray, r: np.ndarray) -> float:
 
 
 def drift_portfolio(x: np.ndarray, r: np.ndarray, r_b: float) -> np.ndarray:
-    """D3 eq. 7: x_tilde = diag(1 + r) x / (1 + r^b)."""
+    """Final report, eq. 15: x_tilde = diag(1 + r) x / (1 + r^b)."""
     return (1 + np.nan_to_num(r)) * x / (1 + r_b)

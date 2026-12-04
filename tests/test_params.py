@@ -2,15 +2,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from data_cleaning import config as C
+from src.data_cleaning import config as C
 from src.params import (build_cashflows, build_inputs, dense_Q, estimate_sigma, expected_returns,
                         forecast_benchmark, drift_portfolio, load_data, pca, required_return, terminal_goal,
                         tracking_variance, analytics)
 from src.params.forecast import benchmark_return, eligibility_exits
 from src.params.krd import BP
 from src.params.residual import credit_factors, shrink_psi
-from data_cleaning.pull import pull_treasuries
-from data_cleaning.treasury_curve import clean_treasuries
+from src.data_cleaning.pull import pull_treasuries
+from src.data_cleaning.treasury_curve import clean_treasuries
 
 ASOF = pd.Timestamp("2025-06-30")
 FLAT = np.array([0.04, 0, 0, 0, 2.0, 10.0])      # NSS parameters of a flat 4% continuously compounded curve

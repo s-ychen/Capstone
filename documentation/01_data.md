@@ -1,6 +1,6 @@
 # Data
 
-The model reads four tables from `data/processed/`, built by `data_cleaning/` (see its README). Examples below are from the current files.
+The model reads four tables from `data/processed/`, built by `src/data_cleaning/` (see its README). Examples below are from the current files.
 
 ## Grain at each stage
 

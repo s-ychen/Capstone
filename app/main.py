@@ -117,7 +117,7 @@ def saved_runs() -> list[dict]:
     out = []
     for f in [*RUNS.glob("*/run.json"), *(RESULTS / "sweeps").glob("*/*/run.json")]:
         m = json.loads(f.read_text())
-        if "summary" not in m:          # legacy src.optimize.backtest runs
+        if "summary" not in m:          # old run folders without a summary
             continue
         try:
             out.append(dict(path=f.parent, meta=m, norm=_norm(m["inputs"]), name=run_name(f.parent)))

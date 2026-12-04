@@ -8,7 +8,7 @@ market value within a file, so the result is these weights).
 """
 import pandas as pd
 
-from data_cleaning import config as C
+from src.data_cleaning import config as C
 
 
 class Benchmark:

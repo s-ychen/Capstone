@@ -153,7 +153,7 @@ def list_runs(root: Path = RESULTS / "runs") -> pd.DataFrame:
     rows = []
     for f in sorted(Path(root).glob("*/run.json")):
         m = json.loads(f.read_text())
-        if "summary" not in m:      # legacy src.optimize.backtest runs
+        if "summary" not in m:      # old run folders without a summary
             continue
         rows.append({"path": str(f.parent), "label": m["label"], "started": m["run"]["started"], **m["summary"]})
     return pd.DataFrame(rows)

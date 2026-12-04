@@ -1,4 +1,4 @@
-"""Load the processed tables and build the month-end price panel (Deliverable 3, data step 5).
+"""Load the processed tables and build the month-end price panel.
 
 Month-end price rule: for each month take the last daily price within the final `window` trading days. A bond with
 no price in that window carries its previous month-end price forward and is marked stale. Stale prices are only
@@ -7,7 +7,7 @@ used to value holdings; returns that touch one are excluded from the residual-va
 import numpy as np
 import pandas as pd
 
-from data_cleaning import config as C
+from src.data_cleaning import config as C
 
 PANEL_COLS = ["asset_type", "sector", "clean_price", "accrued_interest", "dirty_price", "ytm_solved",
               "spread_bps", "bid_ask_spread_bps"]
@@ -35,7 +35,7 @@ def month_end_prices(prices: pd.DataFrame, calendar, window: int = 5,
 
     Columns: PANEL_COLS plus obs_date (date of the underlying price) and stale (carried forward from an earlier
     month-end). Rows before a bond's first observation do not exist. max_stale_months=None carries forward without
-    limit, as Deliverable 3 describes.
+    limit.
     """
     me = month_ends(calendar, window)
     month_end, win_start = me["month_end"].to_numpy(), me["window_start"].to_numpy()

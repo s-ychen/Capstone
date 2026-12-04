@@ -1,4 +1,4 @@
-"""Factor form of the bond covariance, Q = F F' + diag(psi) (D3 eq. 3, Appendix A).
+"""Factor form of the bond covariance, Q = F F' + diag(psi) (final report, eq. 11 and 17).
 
 F = [K Gamma_p Lambda_p^{1/2}, B L]: p curve factors, then one credit factor per corporate sector. B_ig = -D_spr_i if
 bond i is in credit group g (else 0), L L' is the Ledoit-Wolf covariance of the monthly credit factor returns.
@@ -79,7 +79,7 @@ def tracking_variance(F: np.ndarray, psi: np.ndarray, a: np.ndarray) -> float:
 def theta_factor(F: np.ndarray, psi: np.ndarray, T_s: int) -> tuple[np.ndarray, np.ndarray]:
     """Factor form of the estimation-error covariance Theta = Q / T_s (covariance of a sample mean).
 
-    Assumption: D2 and D3 do not define Theta. ||Theta^{1/2} x||_2 = sqrt(||F_th' x||^2 + sum(psi_th x^2)).
+    As in the final report, Section 3.4. ||Theta^{1/2} x||_2 = sqrt(||F_th' x||^2 + sum(psi_th x^2)).
     Returns (F / sqrt(T_s), psi / T_s).
     """
     return F / np.sqrt(T_s), psi / T_s

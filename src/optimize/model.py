@@ -1,4 +1,5 @@
-"""D3 Section 3 multi-period tracking model for one rebalance date, solved with cvxpy.
+"""Multi-period model for one rebalance date (final report, Section 3.4). Settings.backend picks the solver:
+gurobipy (src.optimize.grb, used for every reported run) or cvxpy.
 
 Two solve paths, chosen by Settings.method:
   * "heuristic" (default, any conic solver such as CLARABEL). Stage 1 solves the continuous relaxation (no z, no k_max).

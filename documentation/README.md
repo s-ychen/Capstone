@@ -2,7 +2,7 @@
 
 GoalPath-Bond holds at most `k_max` bonds and tracks a benchmark: the iShares AGG holdings cut to the asset types the user picks (corporate, treasury, mbs). It aims for an annualized active return goal `g` within a risk tolerance. At each month-end it estimates a risk and return model from data up to that date, solves a multi-period optimization, trades the first period, and measures the realised return to the next month-end.
 
-The driver is `src/backtest` (`uv run python -m src.backtest configs/goal.toml`), a port of `workbook/goal_optimizer.ipynb`, which is kept for exploration. These documents follow it.
+The driver is `src/backtest` (`uv run python -m src.backtest configs/goal.toml`). These documents follow it.
 
 ## Reading order
 
@@ -60,7 +60,9 @@ flowchart TD
 | `src/backtest/results.py` | summary, run folder save and load |
 | `src/backtest/driver.py` | `run(cfg)`, `sweep(cfg, grid)` |
 | `app/main.py`, `app/figures.py` | Streamlit front end (`uv run streamlit run app/main.py`): basic and advanced input views, per-month progress, the `src/analytics` plots in plotly |
-| `src/optimize/backtest.py`, `dashboard.py` | legacy train/val/test backtest (cvxpy, 2024-2025) |
+| `src/optimize/baseline.py` | top-n and stratified baselines |
+| `src/analytics/` | per-run metrics and plots (`uv run python -m src.analytics [run]`), report figures (`figures.py`) |
+| `src/reproduce.py` | reruns Table 11 of the final report and its figures (`uv run python -m src.reproduce`) |
 
 ## Conventions
 
@@ -87,4 +89,4 @@ Dates are month-ends. Returns and covariances are monthly and in decimals. Weigh
 
 ## Status
 
-Proof of concept. Risk tolerance presets, tolerances and penalties are placeholders until calibration. MBS inputs are rough (bullet cash flows, no prepayment model). The data pipeline itself (`data_cleaning/`) is documented and maintained separately.
+Proof of concept. Risk tolerance presets, tolerances and penalties are placeholders until calibration. MBS inputs are rough (bullet cash flows, no prepayment model). The data pipeline itself (`src/data_cleaning/`) is documented and maintained separately.
