@@ -47,12 +47,12 @@ PERSONALITY = [
         "Shrug. It should even out over time",
         "Smile. It's a chance to position for the rebound",
     ]),
-    ("q_p3", "Which yearly outcome would you sign up for, compared with the index?", [
-        "Within about ±0.25% of the index: steady and predictable",
-        "Within about ±0.5%, for a better shot at extra return",
-        "Within about ±1%: I'll take the swings for a bigger edge",
+    ("q_p3", "Say bonds earn 4% this year. Where would you be comfortable ending up?", [   # ±te_cap of each level
+        "3.75% to 4.25%: stay close to the market",
+        "3.5% to 4.5%: a bit of room to do better",
+        "3% to 5%: bigger swings for a bigger chance to beat it",
     ]),
-    ("q_p4", "A friend brags about a bond bet that's beating the market. You...", [
+    ("q_p4", "A friend brags about a stock gamble that's beating the market. You...", [
         "Stick with my plan. No surprises, please",
         "Look into it and maybe tilt a little",
         "Already on it. I like having a view",
@@ -72,6 +72,20 @@ ASSET_HELP = {"corporate": "Loans to companies: more yield, more credit risk.",
 AMOUNTS = [10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 2_500_000, 5_000_000, 10_000_000,
            50_000_000, 100_000_000, 1_000_000_000]
 HOLDINGS = [10, 25, 50, 100, 150, 250, 500]
+# Minimum lots decide what a portfolio can hold (src.backtest.loop.candidates): a bond is a candidate only if one lot
+# is at most half of 1/k_max and at most its benchmark weight + max_active_w (2%). Typical lots in the data: corporate
+# $2,000 (72%) or $1,000 (21%), treasury $100, MBS none (frictions.DEFAULT_DENOM $1,000).
+LOTS = {"corporate": 1_000, "treasury": 100, "mbs": 1_000}            # smallest common lot, $ face
+MIN_W = {"corporate": 100_000, "treasury": 5_000, "mbs": 50_000}      # typical lot / 2%: below this few bonds fit
+
+
+def max_holdings(W: float, assets) -> int:
+    """Most bonds W can spread over with lots of the given types (one lot <= 1 / (2 k_max), 5% price margin)."""
+    return int(W / (2.1 * max(LOTS[a] for a in assets)))
+
+
+def min_amount(assets) -> int:
+    return max(MIN_W[a] for a in assets)
 MODES = {
     "tracking": ("Steady climber", "Stay close to the index and aim for my target. If I'm on track, keep it calm."),
     "return": ("Edge seeker", "Earn as much extra return as my risk level allows. The target is just a yardstick."),
@@ -164,12 +178,55 @@ def finish():
 
 # ---------- steps ----------
 
+def _band_bars():
+    """Q3 visual: where $100,000 ends a 4% market year under each answer, as dollar ranges. Half-widths are the
+    te_cap of each level; the picked answer is highlighted and spelled out below."""
+    key, _, opts = PERSONALITY[2]
+    pick = opts.index(st.session_state[key]) if st.session_state.get(key) in opts else None
+    names = ("Stay close", "Some room", "Bigger swings")
+    span = 1.25                                          # axis: 4% ± 1.25%
+    pos = lambda r: 50 + 50 * (r - 4) / span             # return in % -> left offset in %
+    rows = []
+    for i, lvl in enumerate(LEVELS):
+        w = 1e2 * RISK_TOL[lvl]["te_cap"]
+        lo, hi = 100_000 * (1 + (4 - w) / 100), 100_000 * (1 + (4 + w) / 100)
+        on = i == pick
+        bar = "#e8505b" if on else "rgba(127,127,127,0.30)"
+        rows.append(f"""<div style="margin:10px 0;opacity:{1 if on or pick is None else 0.55}">
+          <div style="display:flex;justify-content:space-between;font-size:0.85rem;font-weight:{600 if on else 400};
+                      font-variant-numeric:tabular-nums;margin-bottom:3px">
+            <span>{names[i]}</span><span>${lo:,.0f} to ${hi:,.0f}</span></div>
+          <div style="position:relative;height:14px">
+            <div style="position:absolute;inset:5px 0;border-radius:2px;background:rgba(127,127,127,0.15)"></div>
+            <div style="position:absolute;left:{pos(4 - w)}%;width:{pos(4 + w) - pos(4 - w)}%;height:100%;
+                        border-radius:7px;background:{bar}"></div>
+            <div style="position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:currentColor;
+                        opacity:.5"></div>
+          </div></div>""")
+    st.html(f"""<div style="font-family:inherit">
+      <div style="font-size:0.8rem;opacity:.7">Where $100,000 ends the year, most years</div>
+      {"".join(rows)}
+      <div style="display:flex;justify-content:space-between;font-size:0.72rem;opacity:.6">
+        <span>3%</span><span>market 4%</span><span>5%</span></div></div>""")
+    if pick is None:
+        st.caption("Pick an answer to see what it means for your money.")
+    else:
+        w = 1e3 * RISK_TOL[list(LEVELS)[pick]]["te_cap"] * 100
+        st.caption(rf"If the market makes \$4,000 on \$100,000, you'd usually make between \${4000 - w:,.0f} and "
+                   rf"\${4000 + w:,.0f}. About 1 year in 3 lands outside that range.")
+
+
+EXTRAS = {"q_p3": _band_bars}     # extra content under a personality question
+
+
 def _personality(i: int):
     key, q, opts = PERSONALITY[i]
 
     def step(ends) -> bool:
         st.markdown(f"### {q}")
         st.radio(q, opts, key=key, label_visibility="collapsed")
+        if key in EXTRAS:
+            EXTRAS[key]()
         return st.session_state[key] is not None
     return step
 
@@ -213,15 +270,32 @@ def _assets(ends) -> bool:
 def _amount(ends) -> bool:
     st.markdown("### How much are you investing?")
     st.select_slider("Amount", AMOUNTS, key="q_W", format_func=money, label_visibility="collapsed")
-    st.caption("Bonds trade in minimum lots, so smaller amounts can hold fewer different bonds.")
+    ss = st.session_state
+    need = min_amount(ss.q_assets)
+    if ss.q_W < need:
+        kinds = ", ".join(ASSETS[a].lower() for a in ss.q_assets if MIN_W[a] > ss.q_W)
+        st.warning(f"Bonds trade in minimum lots, and {kinds} need at least {money(need)} to build a portfolio. "
+                   "Pick a larger amount, or go back and choose US Treasuries only.", icon=":material/warning:")
+        return False
+    st.caption(f"Bonds trade in minimum lots: at {money(ss.q_W)} you can spread over up to "
+               f"{max_holdings(ss.q_W, ss.q_assets):,} different bonds.")
     return True
 
 
 def _holdings(ends) -> bool:
     ss = st.session_state
     st.markdown("### How many different bonds are you happy to own, at most?")
-    st.select_slider("Max bonds", HOLDINGS, key="q_kmax", format_func=lambda v: f"{v} bonds",
-                     label_visibility="collapsed")
+    cap = max_holdings(ss.q_W, ss.q_assets)
+    opts = [h for h in HOLDINGS if h <= cap] or HOLDINGS[:1]
+    if ss.q_kmax not in opts:
+        ss.q_kmax = max(h for h in opts if h <= max(ss.q_kmax, opts[0]))
+    if len(opts) > 1:
+        st.select_slider("Max bonds", opts, key="q_kmax", format_func=lambda v: f"{v} bonds",
+                         label_visibility="collapsed")
+    else:
+        st.markdown(f"**{opts[0]} bonds**")
+    if opts[-1] < HOLDINGS[-1]:
+        st.caption(f"Minimum lot sizes limit {money(ss.q_W)} to about {cap:,} bonds.")
     k = ss.q_kmax
     st.caption("A focused portfolio: simple to follow, but it drifts further from the index." if k <= 25 else
                "A balanced mix of simplicity and closeness to the index." if k <= 100 else

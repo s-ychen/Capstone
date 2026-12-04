@@ -227,6 +227,14 @@ def basic_inputs(ends, sb) -> dict:
                         help="Sets minimum lot sizes.")
     k_max = sb.number_input("Max bonds held", 5, 1000, step=10, key="b_kmax",
                             help="k_max. Fewer names, higher tracking error.")
+    if assets:
+        need, cap = quiz.min_amount(assets), quiz.max_holdings(W, assets)
+        if W < need:
+            sb.warning(f"Minimum lots: {', '.join(assets)} need about {quiz.money(need)} or more, or the run may "
+                       "find no feasible portfolio.")
+        elif k_max > cap:
+            sb.warning(f"Minimum lots: {quiz.money(W)} fits about {cap:,} bonds of these types. Above that, "
+                       "bonds with larger lots drop out and the run may find no feasible portfolio.")
     sb.subheader("Goal")
     mode = sb.radio("Mode", ["tracking", "return"], horizontal=True, key="b_mode",
                     help="Tracking: hug the benchmark, aim for the goal. Return: maximise active return within the risk limits.")
@@ -664,7 +672,16 @@ if clicked:
         st.toast(f"Loaded saved run {hit.name}")
         st.session_state.run_path = str(hit)
     else:
-        st.session_state.run_path = str(execute(cfg))
+        try:
+            st.session_state.run_path = str(execute(cfg))
+        except (RuntimeError, ValueError) as e:     # a rebalance the solver could not satisfy, or bad inputs
+            st.session_state.pop("pending_name", None)
+            st.error("This portfolio couldn't be built: at one rebalance no portfolio met the limits, even after "
+                     "loosening them. Try a higher risk level, more bond types, a larger amount, or a different "
+                     "start month.", icon=":material/error:")
+            with st.expander("Details"):
+                st.code(f"{type(e).__name__}: {e}")
+            st.stop()
     name = st.session_state.pop("pending_name", "")
     if name:            # name the run just made or loaded (a loaded run's old name is replaced)
         set_run_name(Path(st.session_state.run_path), name)
