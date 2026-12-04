@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from data_cleaning import config as C
+from src.data_cleaning import config as C
 from src.params import build_inputs
 
 log = logging.getLogger(__name__)

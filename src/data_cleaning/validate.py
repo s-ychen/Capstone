@@ -1,4 +1,4 @@
-"""Sanity checks on the outputted parquet files:  uv run python -m data_cleaning.validate"""
+"""Sanity checks on the outputted parquet files:  uv run python -m src.data_cleaning.validate"""
 import logging
 
 import numpy as np

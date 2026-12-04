@@ -9,8 +9,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from data_cleaning import config as C
-from data_cleaning.bond_math import DAYS_PER_YEAR, NSS_PARAMS, _bisect, coupon_dates, nss
+from src.data_cleaning import config as C
+from src.data_cleaning.bond_math import DAYS_PER_YEAR, NSS_PARAMS, _bisect, coupon_dates, nss
 
 KEY_TENORS = np.array(list(C.KEY_RATES.values()))
 BP = 1e-4

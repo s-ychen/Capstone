@@ -16,7 +16,7 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
-from data_cleaning import config as C
+from src.data_cleaning import config as C
 from src.optimize.model import Settings, solve_rebalance
 
 from .accounting import exit_cost, realised_returns

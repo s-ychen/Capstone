@@ -27,9 +27,9 @@ Feb-Jul 2017 have no start-of-month portfolio. The earlier history still feeds c
 the trade filters.
 
 ```sh
-uv run python -m data_cleaning.run_pipeline          # pulls from WRDS once, caches to data/raw, writes data/processed
-uv run python -m data_cleaning.run_pipeline --refresh # ignore the caches and re-pull
-uv run python -m data_cleaning.validate               # sanity checks
+uv run python -m src.data_cleaning.run_pipeline          # pulls from WRDS once, caches to data/raw, writes data/processed
+uv run python -m src.data_cleaning.run_pipeline --refresh # ignore the caches and re-pull
+uv run python -m src.data_cleaning.validate               # sanity checks
 ```
 
 WRDS login: `WRDS_USERNAME` in the repo `.env`, with the password in `~/.pgpass` (the `wrds` package offers to

@@ -16,7 +16,7 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
-from data_cleaning import config as C
+from src.data_cleaning import config as C
 
 from .covariance import TRADING_DAYS_PER_MONTH, key_rate_changes
 from .factor_model import FactorModel, credit_exposures, fit_factor_model, loadings, theta_factor

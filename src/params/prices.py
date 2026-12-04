@@ -7,7 +7,7 @@ used to value holdings; returns that touch one are excluded from the residual-va
 import numpy as np
 import pandas as pd
 
-from data_cleaning import config as C
+from src.data_cleaning import config as C
 
 PANEL_COLS = ["asset_type", "sector", "clean_price", "accrued_interest", "dirty_price", "ytm_solved",
               "spread_bps", "bid_ask_spread_bps"]

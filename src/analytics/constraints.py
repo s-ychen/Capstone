@@ -1,6 +1,6 @@
 """Realised value, bounds and binding flag of every constraint in solve_rebalance at h = 0, per rebalance.
 
-Same rows as the constraint table in workbook/goal_optimizer.ipynb, rebuilt after the run from the saved holdings and
+Constraint table, rebuilt after the run from the saved holdings and
 the Params cache the run used (the relative bands need the benchmark exposures). Budget, no shorting and exits hold by
 construction and are left out. Cached in <run>/analytics/constraints.parquet.
 """
@@ -10,7 +10,7 @@ from dataclasses import fields
 import numpy as np
 import pandas as pd
 
-from data_cleaning import config as C
+from src.data_cleaning import config as C
 from src.backtest.results import Run
 from src.optimize.model import Settings, bands
 
