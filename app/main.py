@@ -1,6 +1,7 @@
 """GoalPath-Bond front end: uv run streamlit run app/main.py
 
-Inputs map to RunConfig (configs/goal.toml supplies the defaults and overrides), runs go through src.backtest.run and
+New visitors land on the investor personality quiz (app/quiz.py), which sets every basic input; the sidebar then shows
+the same inputs for fine-tuning. Inputs map to RunConfig (configs/goal.toml supplies the defaults and overrides), runs go through src.backtest.run and
 are saved under results/runs, plots are the src.analytics set drawn with plotly. A saved run with the same inputs is
 loaded instead of re-run, and params come from results/cache/params when present.
 """
@@ -18,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
+from app import quiz  # noqa: E402
 from app.figures import COMPARE, FIGURES, cmp_binding, constraint_heat  # noqa: E402
 from src.analytics import daily as D  # noqa: E402
 from src.analytics.constraints import constraints  # noqa: E402
@@ -70,7 +72,7 @@ TIPS = {
 }
 
 # keep advanced widget values alive while the basic view hides them
-for _k in [k for k in st.session_state if str(k).startswith(("adv_", "b_"))]:
+for _k in [k for k in st.session_state if str(k).startswith(("adv_", "b_", "q_"))]:
     st.session_state[_k] = st.session_state[_k]
 
 
@@ -217,8 +219,7 @@ BASIC = dict(b_assets=list(BASE.asset_types), b_W=int(BASE.W), b_kmax=int(BASE.k
              b_risk=BASE.risk_tol, b_g=1e4 * BASE.g_annual, b_T=float(BASE.T), b_start=BASE.start)
 
 
-def basic_inputs(ends) -> dict:
-    sb = st.sidebar
+def basic_inputs(ends, sb) -> dict:
     sb.subheader("Portfolio")
     assets = sb.multiselect("Asset types", ["corporate", "treasury", "mbs"], key="b_assets",
                             help="AGG holdings of these types form the benchmark.")
@@ -230,11 +231,14 @@ def basic_inputs(ends) -> dict:
     mode = sb.radio("Mode", ["tracking", "return"], horizontal=True, key="b_mode",
                     help="Tracking: hug the benchmark, aim for the goal. Return: maximise active return within the risk limits.")
     risk = sb.select_slider("Risk tolerance", list(RISK_TOL), key="b_risk",
+                            format_func=lambda k: f"{k} ({quiz.LEVELS[k][0]})",
                             help="TE cap: " + ", ".join(f"{k} {1e4 * v['te_cap']:.0f}" for k, v in RISK_TOL.items())
                                  + " bp/yr. Also widens exposure bands.")
     cap_bp = 1e4 * IR_MAX * RISK_TOL[risk]["te_cap"]
     g_bp = sb.number_input("Return goal (bp / year)", -100.0, 500.0, step=5.0, format="%.1f", key="b_g",
                            help=f"Active return over the benchmark. Max {cap_bp:.0f} at {risk} risk.")
+    if mode == "tracking":
+        sb.toggle("Goal catch-up", key="adv_cu", help="Re-aim each month to still reach the goal.")
     sb.subheader("Horizon")
     T = sb.number_input("Length (years)", 0.25, 7.5, step=0.25, format="%.2f", key="b_T",
                         help="Rebalanced monthly.")
@@ -295,6 +299,7 @@ def fill_from_run():
     if (i.overrides, i.estimation, i.catch_up, i.n_cand) != (BASE.overrides, {}, BASE.catch_up, BASE.n_cand):
         ss.level = "Advanced"       # the basic view would drop this run's advanced settings
     ss.run_path = path
+    ss.quiz_done = True
 
 
 def _num(label, key, preset, help, scale=1.0, fmt="%.2f", step=None):
@@ -359,8 +364,7 @@ def advanced_inputs(base: dict) -> tuple[dict, dict, dict, int, bool]:
         n_cand = st.number_input("Candidate set size", 50, 5000, step=50, key="adv_ncand",
                                  help="Largest benchmark bonds considered, plus holdings.")
         cu = dict(
-            on=st.toggle("Goal catch-up", key="adv_cu",
-                         help="Re-aim each month to still reach the goal."),
+            on=st.session_state.adv_cu,     # the toggle sits with the goal inputs (tracking mode only)
             cap=st.number_input("Catch-up cap (× monthly goal)", 1.0, 10.0, step=0.5, key="adv_cucap",
                                 help="Max ask when behind."),
             floor=st.number_input("Catch-up floor (bp / month)", -50.0, 50.0, step=0.5, key="adv_cufloor",
@@ -592,6 +596,7 @@ def compare(runs: list[dict]):
 # ---------- page ----------
 
 st.session_state.setdefault("level", "Basic")
+quiz.init()
 level = st.sidebar.segmented_control("View", ["Basic", "Advanced", "Compare"], key="level",
                                      help="Advanced adds overrides, formulas and data. Compare overlays saved runs.")
 adv = (level or "Basic") == "Advanced"
@@ -606,11 +611,16 @@ st.sidebar.selectbox("Previous runs", list(PREV), index=None, key="prev_run", pl
                      help="Shows the run and fills its inputs.")
 
 ends = month_ends()
-base = basic_inputs(ends)
+if not st.session_state.quiz_done:
+    quiz.render(ends, BASE.catch_up["cap"], name_error)
+    st.stop()
+quiz.profile()
+base = basic_inputs(ends, st.sidebar.expander("Your answers", expanded=adv, icon=":material/tune:"))
 if adv:
     ov, est, cu, n_cand, reuse = advanced_inputs(base)
 else:
-    ov, est, cu, n_cand, reuse = dict(BASE.overrides), {}, dict(BASE.catch_up), BASE.n_cand, True
+    cu = dict(BASE.catch_up, on=st.session_state.adv_cu)
+    ov, est, n_cand, reuse = dict(BASE.overrides), {}, BASE.n_cand, True
 
 error = None
 try:
@@ -643,6 +653,12 @@ if hit is not None and not current:
 elif use_saved:
     st.sidebar.caption("Matches a saved run.")
 
+if st.session_state.pop("auto_run", False):     # the quiz's Build my portfolio button
+    if cfg is None or bad_name:
+        st.session_state.pop("pending_name", None)
+        st.error(error or bad_name)
+    else:
+        clicked = True
 if clicked:
     if use_saved:
         st.toast(f"Loaded saved run {hit.name}")
@@ -657,3 +673,4 @@ if "run_path" in st.session_state:
     show(Path(st.session_state.run_path), adv)
 else:
     st.title("GoalPath-Bond")
+    st.caption("Set your inputs in the sidebar, then run the backtest.")
