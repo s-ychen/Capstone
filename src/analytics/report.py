@@ -3,7 +3,8 @@
 Rebuilds the final report's figures from saved sweeps under results/sweeps (the latest folder with each name):
   s6t_base, s6r_risk          tracking and return base runs: their per-run analytics plots, copied with a prefix
   s6t_goal, s6r_risk          frontier.png, goal_attainment.png
-  base_test, base_test_g0     with s6t_base and s6r_risk: wealth.png (monthly)
+  base_test, base_test_g0     with s6t_base and s6r_risk: wealth.png (monthly cumulative active return)
+  s6_stress                   stress.png, 2019-12 to 2020-12 (start=2019-12 T=1.0833333 mode=tracking,return)
 Run the sweeps first (configs/goal.toml, see the report's section 6). Figures 1 and 2 are not built here.
 """
 import argparse
@@ -99,13 +100,13 @@ def frontier(out: Path):
 def _wealth(r: pd.Series) -> pd.Series:
     """Growth of 1 from monthly returns. Return k is measured to the next rebalance, the last one to the month-end
     after, and the path starts at 1 on the first rebalance."""
-    ends = r.index[1:].append(pd.DatetimeIndex([r.index[-1] + pd.offsets.MonthEnd(2)]))
+    ends = r.index[1:].append(pd.DatetimeIndex([r.index[-1] + pd.offsets.MonthEnd(0) + pd.offsets.MonthEnd(1)]))
     return pd.concat([pd.Series([1.0], index=r.index[:1]), (1 + r).cumprod().set_axis(ends)])
 
 
 def baselines(out: Path):
-    """wealth.png: monthly growth of 1 for the five test-window portfolios and the benchmark. Portfolios take
-    matplotlib's default colour cycle (C0 to C4), the benchmark a neutral colour."""
+    """wealth.png: monthly cumulative active return of the five test-window portfolios. Portfolios take matplotlib's
+    default colour cycle (C0 to C4)."""
     R = {
         "top 150": monthly(one("base_test", "*methodtop")),
         "stratified": monthly(one("base_test", "*methodstratified")),
@@ -119,14 +120,24 @@ def baselines(out: Path):
             raise SystemExit(f"{k} has a different benchmark or window")
     fig, ax = plt.subplots(figsize=(10, 6))
     for i, (k, m) in enumerate(R.items()):
-        w = _wealth(m.ret_port)
-        ax.plot(w.index, w, color=f"C{i}", alpha=0.5, lw=2.5, label=f"{k} ({100 * (w.iloc[-1] - 1):+.1f}%)")
-    wb = _wealth(bench)
-    ax.plot(wb.index, wb, color=NEUTRAL, alpha=0.5, lw=2.5, label=f"benchmark ({100 * (wb.iloc[-1] - 1):+.1f}%)")
-    ax.axhline(1, color="#999999", lw=1)
-    _style(ax, "Wealth, test window, monthly", "", "growth of 1, net of costs")
-    ax.legend(loc="lower left", fontsize=10)
+        a = 1e4 * (_wealth(m.active) - 1)
+        ax.plot(a.index, a, color=f"C{i}", alpha=0.5, lw=2.5, label=f"{k} ({a.iloc[-1]:+.0f} bp)")
+    ax.axhline(0, color="#999999", lw=1)
+    _style(ax, "Cumulative active return, test window, monthly", "", "cumulative active return (bp)")
+    ax.legend(loc="upper left", fontsize=10)
     fig.tight_layout(); fig.savefig(out / "wealth.png", dpi=110); plt.close(fig)
+
+
+def stress(out: Path):
+    """stress.png: cumulative active return of both modes over 2019-12 to 2020-12."""
+    fig, ax = plt.subplots(figsize=(10, 6))
+    for mode in ("tracking", "return"):
+        a = 1e4 * (_wealth(monthly(one("s6_stress", f"*_{mode}-*")).active) - 1)
+        ax.plot(a.index, a, "-o", color=COLOR[mode], lw=2.5, ms=6, label=f"{mode} mode ({a.iloc[-1]:+.0f} bp)")
+    ax.axhline(0, color="#999999", lw=1)
+    _style(ax, "Cumulative active return, 2019-12 to 2020-12", "", "cumulative active return (bp)")
+    ax.legend(loc="lower right", fontsize=10)
+    fig.tight_layout(); fig.savefig(out / "stress.png", dpi=110); plt.close(fig)
 
 
 def main():
@@ -141,6 +152,7 @@ def main():
             shutil.copy(src / f"{n}.png", out / f"{prefix}_{n}.png")
     frontier(out)
     baselines(out)
+    stress(out)
     print(f"saved report figures to {out}")
 
 
