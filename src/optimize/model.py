@@ -52,7 +52,8 @@ class Settings:
     eps2: float = 0.5               # robustness multiplier in the return goal
     ret_slack: float = 0.0025       # r_req = benchmark expected return - slack, per month (placeholder goal)
     solver: str = "CLARABEL"        # used by the heuristic path
-    method: str = "heuristic"       # "heuristic" (relax, truncate, re-solve) or "misocp" (binary z, needs GUROBI)
+    method: str = "heuristic"       # "heuristic" (relax, truncate, re-solve), "misocp" (binary z, needs GUROBI), or a
+                                    # baseline with no solver: "top" or "stratified" (src.optimize.baseline)
     backend: str = "cvxpy"          # "cvxpy" (CLARABEL heuristic, GUROBI via cvxpy) or "gurobipy" (src.optimize.grb, both methods)
     mip_solver: str = "GUROBI"
     mip_gap: float = 1e-2           # relative MIP gap at which Gurobi stops
@@ -301,10 +302,14 @@ def _solve_heuristic(P, S, x_init, s: Settings) -> Solution:
 
 def solve_rebalance(P, S: np.ndarray, x_init: np.ndarray, s: Settings = Settings()) -> Solution:
     """Plan H dates from the state in P (a src.params.Params), trade date 0. S indexes P.cusips, x_init is the current
-    drifted holdings on S. s.method picks the heuristic (default) or the MISOCP."""
-    if s.method not in ("heuristic", "misocp"):
+    drifted holdings on S. s.method picks the heuristic (default), the MISOCP, or a rule-based baseline ("top" or
+    "stratified", src.optimize.baseline) that ignores the objective and the constraints."""
+    if s.method not in ("heuristic", "misocp", "top", "stratified"):
         raise ValueError(f"unknown method {s.method!r}")
     _check(s)
+    if s.method in ("top", "stratified"):
+        from .baseline import solve_baseline
+        return solve_baseline(P, S, x_init, s)
     if s.backend == "gurobipy":
         from .grb import solve_grb
         return solve_grb(P, S, x_init, s)
